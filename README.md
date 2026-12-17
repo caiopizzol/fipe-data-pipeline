@@ -18,9 +18,9 @@
 
 ## Início rápido
 
-Instale [Bun](https://bun.sh) e inicie o [Docker](https://docs.docker.com/get-docker/).
-Para um banco local vazio, execute na raiz do projeto com a porta 5433 livre.
-Se já tiver um `.env`, confira antes se `DATABASE_URL` aponta para o banco local.
+Instale [Bun](https://bun.sh) e inicie o [Docker](https://docs.docker.com/get-docker/). Para criar um
+banco vazio, execute na raiz do projeto com a porta 5433 livre. Se já tiver um `.env`, confira se
+`DATABASE_URL` aponta para o banco local e remova entradas vazias de `HC_REFRESH_URL` e `FIPE_PROXY`.
 
 ```sh
 [ -f .env ] || cp .env.example .env
@@ -57,19 +57,19 @@ do banco local. Fora da imagem, instale `pg_dump`, `pg_restore`, `psql` e `aws` 
 
 A [Fundação Instituto de Pesquisas Econômicas](https://veiculos.fipe.org.br) publica a Tabela FIPE
 mensalmente. Este pipeline coleta apenas preços de carros (tipo 1).
-Sem filtros, `bun run crawl` retoma a coleta do ano atual. Para consultar um modelo específico,
-use o código da marca, o do modelo e a referência desejada.
+Sem filtros, `bun run crawl` retoma a coleta do ano atual. Para filtrar por marca, modelo e
+referência, use os códigos da FIPE. A opção `--reference` tem prioridade sobre ano e mês.
 
 ```sh
 bun run crawl -- --brand 59 --model 5940 --reference 328
 ```
 
-Sem `--brand`, a busca por modelo pode consultar todas as marcas. Com `--model`, a marca fica
-pendente para uma coleta completa. A opção `--reference` tem prioridade sobre ano e mês.
-Consulte os formatos de listas e intervalos com `bun run crawl -- --help`.
+Sem `--brand`, a busca pode consultar todas as marcas. O filtro `--model` mantém abertas as marcas
+pendentes e não reabre as concluídas. A coleta também retoma pendências da mesma referência fora
+dos filtros de marca e modelo. Veja os formatos de listas e intervalos em `bun run crawl -- --help`.
 
 **Cuidado com `--force`.** A opção apaga todos os checkpoints das referências selecionadas antes
-de aplicar os filtros de marca e modelo. Os preços existentes permanecem no banco.
+de aplicar os filtros de marca e modelo. A limpeza preserva os preços, mas a coleta pode atualizá-los.
 
 ## Publicar novos meses
 
@@ -112,8 +112,8 @@ nome se ele existir, restaura o dump mais recente de `daily/`, verifica se há p
 ## Configuração
 
 Só `DATABASE_URL` é obrigatória para a coleta. Consulte o [exemplo de ambiente](.env.example)
-e os [valores padrão](src/config.ts). Omita `FIPE_PROXY` e `HC_REFRESH_URL` quando não usar esses
-serviços. Para conferir os modelos sem classificação, siga o [guia de prévia](FEATURE_MAP.md).
+e os [valores padrão](src/config.ts). Para conferir os modelos sem classificação, siga o
+[guia de prévia](FEATURE_MAP.md).
 
 ## Contribuidores
 

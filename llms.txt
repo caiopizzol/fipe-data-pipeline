@@ -25,9 +25,12 @@ When running the CLI inside Docker, localhost refers to the container. Use a rea
   bun src/index.ts --help for commands after configuring the environment.
 - Start a crawl only when you intend to fetch FIPE car prices (vehicle type 1).
   A scoped example is bun run crawl -- --brand 59 --model 5940 --reference 328.
-  Without --brand, a model search can query every brand. A model filter leaves brand checkpoints open.
+  Without --brand, a model search can query every brand. A model filter keeps pending brand
+  checkpoints open and does not reopen completed ones. The crawl also resumes pending work
+  outside the brand and model filters for the same reference.
 - --force clears all checkpoints for each selected reference before brand and model filtering.
-  A filtered run may rebuild only some checkpoints. Existing prices remain.
+  A filtered run may rebuild only some checkpoints. Clearing checkpoints preserves prices,
+  but fetching them again can update their values.
 - crawl saves prices. Use bun src/index.ts refresh to publish new months. Add --backup to retry
   pending backups even if no new month is available. See README.md for storage requirements.
 - Preview unlabeled models with bun run classify -- --dry-run. Only AI classification needs
