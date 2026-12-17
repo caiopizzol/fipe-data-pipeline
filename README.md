@@ -16,35 +16,33 @@
   <a href="https://vite.plus"><img src="https://img.shields.io/badge/Vite%2B-tooling-646cff" alt="Vite+"></a>
 </p>
 
-## Requisitos
+## Início rápido
 
-- [Bun](https://bun.sh) — executa o pipeline e instala as dependências.
-- [Docker](https://docs.docker.com/get-docker/) — roda o PostgreSQL local.
-
-`bun run test` e `bun run check` exigem Docker em execução. Os testes de publicação criam bancos
-PostgreSQL 17 temporários e os removem ao terminar, sem usar seu `DATABASE_URL`. O teste de
-`refresh` usa uma porta local livre. Na primeira execução, o Docker baixa `postgres:17-alpine`.
-
-## Início Rápido
-
-Para criar um banco local vazio:
+Instale [Bun](https://bun.sh) e inicie o [Docker](https://docs.docker.com/get-docker/). Para criar um
+banco vazio, execute na raiz do projeto com a porta 5433 livre. Se já tiver um `.env`, confira se
+`DATABASE_URL` aponta para o banco local e remova entradas vazias de `HC_REFRESH_URL` e `FIPE_PROXY`.
 
 ```sh
-cp .env.example .env
-# Edite .env: remova HC_REFRESH_URL= se não usar Healthchecks.
+[ -f .env ] || cp .env.example .env
 bun install --frozen-lockfile
 docker compose up -d --wait
 docker compose exec -T postgres psql -U postgres -d fipe -v ON_ERROR_STOP=1 < initial.sql
 bun run status
 ```
 
-`initial.sql` cria tabelas e `latest_prices`; o banco local usa a porta 5433. Para bancos existentes,
-veja [migrations/](migrations/). `bun run db:push` atualiza tabelas, mas não cria a view.
+Para bancos existentes, consulte as [migrações](migrations/). O [SQL inicial](initial.sql) cria
+a view materializada `latest_prices` e seu índice único. O comando `bun run db:push` cria as tabelas,
+mas deixa a view de fora. O `status` mostra apenas contagens.
+
+Para conferir uma mudança, use `bun run check`. Os testes criam bancos PostgreSQL 17 temporários
+com Docker e os removem ao terminar. Veja os [scripts](package.json) e, com o ambiente configurado,
+rode `bun src/index.ts --help` para consultar os comandos.
 
 ## Via Docker
 
-A imagem inclui os clientes PostgreSQL e AWS necessários para backup. Fora dela, instale `pg_dump`,
-`pg_restore`, `psql` e `aws` para usar esses comandos.
+No Docker Desktop, use `host.docker.internal:5433` em `DATABASE_URL` para acessar o banco do exemplo.
+No container, `localhost` aponta para ele mesmo. Em arquivos `.env` antigos, mova os comentários
+após `RATE_LIMIT_MS` e `MAX_THROTTLE_MS` para linhas próprias. O Docker os inclui no valor.
 
 ```sh
 docker build -t fipe-crawler .
@@ -52,111 +50,70 @@ docker run -d --name fipe --env-file .env fipe-crawler
 docker exec fipe bun src/index.ts status
 ```
 
-`DATABASE_URL` deve ser acessível pelo container; `localhost` aponta para ele mesmo.
-A imagem aguarda comandos e não inicia a coleta sozinha.
+A imagem aguarda comandos. Ela inclui a AWS CLI e os clientes do PostgreSQL 17, a mesma versão
+do banco local. Fora da imagem, instale `pg_dump`, `pg_restore`, `psql` e `aws` para backup e restauração.
 
-## Comandos
+## Coletar preços
 
-```sh
-bun install --frozen-lockfile       # instalar dependências
-bun run crawl                      # coletar dados
-bun run status                     # totais no banco
-bun src/index.ts refresh            # coletar e publicar novos meses
-bun run backup                     # salvar dump no R2/S3
-bun run restore-drill              # testar a restauração
-bun run check                      # formatação, lint, tipos e testes
-bun run format                     # formatar com Vite+
-```
-
-Também há `bun run test`, `bun run lint` e `bun run typecheck`.
-
-## Uso
-
-Hoje, a coleta usa o tipo 1 da FIPE (carros). Motos e caminhões não estão incluídos.
+A [Fundação Instituto de Pesquisas Econômicas](https://veiculos.fipe.org.br) publica a Tabela FIPE
+mensalmente. Este pipeline coleta apenas preços de carros (tipo 1).
+Sem filtros, `bun run crawl` retoma a coleta do ano atual. Para filtrar por marca, modelo e
+referência, use os códigos da FIPE. A opção `--reference` tem prioridade sobre ano e mês.
 
 ```sh
-bun run crawl                                              # ano atual
-bun run crawl -- --year 2020-2024 --month 1,6,12            # período
-bun run crawl -- --brand 59 --model 5940 --reference 328    # recorte específico
+bun run crawl -- --brand 59 --model 5940 --reference 328
 ```
 
-`--year` e `--month` aceitam listas e intervalos; `--brand` e `--model`, listas por vírgula.
-`--model` exige `--brand`. `--reference` tem prioridade sobre ano e mês.
+Sem `--brand`, a busca pode consultar todas as marcas. O filtro `--model` mantém abertas as marcas
+pendentes e não reabre as concluídas. A coleta também retoma pendências da mesma referência fora
+dos filtros de marca e modelo. Veja os formatos de listas e intervalos em `bun run crawl -- --help`.
 
-A coleta retoma o progresso salvo. `--force` limpa os checkpoints da referência e refaz a coleta.
-`status` mostra totais, não garante completude.
+**Cuidado com `--force`.** A opção apaga todos os checkpoints das referências selecionadas antes
+de aplicar os filtros de marca e modelo. A limpeza preserva os preços, mas a coleta pode atualizá-los.
 
-### Publicar novos meses
+## Publicar novos meses
 
 ```sh
 bun src/index.ts refresh
-bun src/index.ts refresh --backup   # também faz backup; exige configuração R2
 ```
 
-`crawl` salva dados, mas não publica um novo mês. O site lê `latest_prices`, que só usa referências
-com `published_at` preenchido.
+O `crawl` salva preços. Só o `refresh` publica novos meses. O site lê `latest_prices`, que inclui
+apenas referências com `published_at` preenchido.
 
-`refresh` processa os novos meses em ordem. Publica quando não há checkpoints pendentes e a
-contagem de preços chega a 90% do mês publicado anterior. O primeiro mês não tem esse mínimo.
-Isso não garante que todos os veículos foram coletados.
+O `refresh` processa os meses em ordem. Para publicar, exige que não haja checkpoints pendentes
+e que o total de preços alcance 90% do mês publicado anterior. O primeiro mês não tem esse mínimo.
+Esses critérios não garantem que todos os veículos tenham sido coletados.
 
-Falhas na coleta ou validação retornam código 1 sem publicar o mês. A próxima execução retoma
-o trabalho, incluindo a view e backups pendentes (`--backup`). Outro refresh ativo causa uma saída
-com código 0. Essa trava não bloqueia um `crawl` separado.
+Falhas na coleta ou validação retornam código 1 e deixam o mês sem publicação. A próxima execução
+retoma o trabalho, inclusive atualizações pendentes da view. Se outro `refresh` estiver ativo,
+o comando sai com código 0 sem enviar ping. Essa trava não bloqueia um `crawl` separado.
 
-### Atualizações recorrentes
+### Agendamento e alertas
 
-Use cron ou o agendador do seu ambiente para executar `bun src/index.ts refresh` na raiz do projeto,
-com as variáveis de ambiente configuradas. Adicione `--backup` se usar R2/S3.
+Agende `bun src/index.ts refresh` na raiz do projeto com as variáveis de ambiente configuradas.
+A coleta pode levar horas. Ajuste o tempo limite do agendador e acompanhe os logs.
 
-A coleta pode levar horas. Configure o tempo limite do job para permitir sua conclusão e acompanhe
-os logs. Execuções sobrepostas de `refresh` são ignoradas enquanto outra estiver ativa.
-
-Para monitorar o job, configure `HC_REFRESH_URL`: ele envia `/start` ao começar, a URL base no
-sucesso e `/fail` na falha. Uma execução ignorada não envia ping. Falhas no monitoramento não
-interrompem a coleta. Ajuste a tolerância do alerta para coletas longas (pelo menos 36 horas).
+Para monitorar o job, configure `HC_REFRESH_URL`. O pipeline envia `/start` ao iniciar, a URL base
+no sucesso e `/fail` na falha. Falhas no monitoramento não interrompem a coleta. Para coletas longas,
+recomendamos uma tolerância de pelo menos 36 horas no alerta.
 
 ### Backup e restauração
 
-O backup mantém 14 dumps diários e 12 mensais, em `daily/` e `monthly/`. O restore drill recria
-`fipe_restore_drill`, restaura o dump, verifica se há preços e remove o banco. Reserve esse nome.
+Configure `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` e `R2_BUCKET` para usar R2 ou
+armazenamento compatível com S3. Use `bun src/index.ts refresh --backup` para incluir novas
+publicações e retomar backups pendentes, mesmo quando não há meses novos.
+
+Para um backup avulso, rode `bun run backup`. O pipeline mantém os 14 dumps mais recentes em
+`daily/` e até 12 mensais em `monthly/`. Vários dumps no mesmo dia ocupam várias vagas em `daily/`.
+
+**Reserve o nome `fipe_restore_drill`.** O comando `bun run restore-drill` apaga o banco com esse
+nome se ele existir, restaura o dump mais recente de `daily/`, verifica se há preços e remove o banco.
 
 ## Configuração
 
-Defina as variáveis no `.env`. Só `DATABASE_URL` é obrigatória para a coleta.
-
-| Variável                                                               | Uso                                                                                   |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                                         | Conexão PostgreSQL.                                                                   |
-| `RATE_LIMIT_MS`, `MAX_THROTTLE_MS`, `MAX_RETRIES`                      | Intervalo inicial, limite após throttling e tentativas. Padrões: `800`, `5000` e `3`. |
-| `FIPE_PROXY`                                                           | URL de proxy opcional para a FIPE. Omita se não usar.                                 |
-| `HC_REFRESH_URL`                                                       | URL opcional do Healthchecks para o refresh.                                          |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, `R2_BUCKET` | Configure todas para backup e restore drill em storage compatível com S3.             |
-
-## Schema
-
-```mermaid
-flowchart LR
-    reference_tables --> prices
-    brands --> models --> model_years --> prices
-```
-
-Schema SQL completo em [`initial.sql`](./initial.sql).
-
-## Fonte de Dados
-
-Estes dados são **públicos e oficiais**, disponibilizados pela Fundação Instituto de Pesquisas Econômicas (FIPE).
-
-|                       |                                                                        |
-| --------------------- | ---------------------------------------------------------------------- |
-| **Fonte**             | [veiculos.fipe.org.br](https://veiculos.fipe.org.br)                   |
-| **Atualização**       | Mensal (desde 2001)                                                    |
-| **Cobertura da FIPE** | Carros, motos, caminhões e utilitários                                 |
-| **Uso**               | Referência para seguros, financiamentos, IPVA e negociação de veículos |
-
-Este pipeline coleta apenas carros (tipo 1 da FIPE).
-
-A Tabela FIPE é a referência de preço médio de veículos mais utilizada no Brasil. Os dados são coletados mensalmente junto a concessionárias, revendedoras e fabricantes em todo o país.
+Só `DATABASE_URL` é obrigatória para a coleta. Consulte o [exemplo de ambiente](.env.example)
+e os [valores padrão](src/config.ts). Para conferir os modelos sem classificação, siga o
+[guia de prévia](FEATURE_MAP.md).
 
 ## Contribuidores
 
