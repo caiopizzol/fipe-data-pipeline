@@ -23,9 +23,15 @@ program
   .option("-y, --year <year>", "Year(s) to crawl (e.g., 2023, 2020-2023, or 2020,2022,2023)")
   .option("-M, --month <month>", "Month(s) to crawl (e.g., 6, 1-6, or 1,3,6)")
   .option("-b, --brand <codes>", "Brand code(s), comma-separated")
-  .option("-m, --model <codes>", "Model code(s), comma-separated (requires --brand)")
+  .option(
+    "-m, --model <codes>",
+    "Model codes, comma-separated. Without --brand, all brands are eligible.",
+  )
   .option("-c, --classify", "Classify new models by segment using AI")
-  .option("-f, --force", "Re-fetch all data, ignoring sync status")
+  .option(
+    "-f, --force",
+    "Clear all checkpoints for each selected reference before filtering brands and models",
+  )
   .action(async (options: unknown) => {
     try {
       await crawl(crawlOptions.parse(options));
@@ -99,7 +105,7 @@ program
 program
   .command("refresh")
   .description("Crawl and publish new complete FIPE reference tables")
-  .option("--backup", "Run backup after publishing at least one reference")
+  .option("--backup", "Back up newly published references and retry pending backups")
   .action(async (options: unknown) => {
     const { backup } = z.object({ backup: z.boolean().optional() }).parse(options);
     const exitCode = await runRefresh({ backup });

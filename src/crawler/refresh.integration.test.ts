@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
+import { crawlOptions } from "../crawl-options.js";
 import { TestPostgres } from "../test/postgres.js";
 import { crawl } from "./processor.js";
 import { runRefresh } from "./refresh.js";
@@ -96,6 +97,39 @@ test("a malformed FIPE year is reported and the model is retried on the next cra
   } finally {
     years.mockRestore();
     stderr.mockRestore();
+  }
+});
+
+test("a model-only filter searches across brands and leaves their checkpoints open", async () => {
+  const processor = await vi.importActual<typeof import("./processor.js")>("./processor.js");
+  const { fipeClient } = await import("../fipe/client.js");
+  const { getCrawlBacklog } = await import("../db/repository.js");
+  const brands = vi.spyOn(fipeClient, "getBrands");
+  const models = vi.spyOn(fipeClient, "getModels");
+  try {
+    brands.mockResolvedValueOnce([
+      { Value: "59", Label: "First" },
+      { Value: "60", Label: "Second" },
+    ]);
+    models.mockResolvedValue({
+      Modelos: [
+        { Value: 5940, Label: "Match" },
+        { Value: 5941, Label: "Other" },
+      ],
+    });
+    await processor.crawl({
+      ...crawlOptions.parse({ reference: "2", model: "5940" }),
+      onProgress: vi.fn(),
+    });
+    expect(models).toHaveBeenCalledWith(2, "59");
+    expect(models).toHaveBeenCalledWith(2, "60");
+    expect(
+      postgres.sql("postgres", "SELECT name FROM models WHERE brand_id <> 1 ORDER BY id"),
+    ).toBe("Match\nMatch");
+    expect((await getCrawlBacklog(2)).uncrawledBrands).toBe(2);
+  } finally {
+    models.mockRestore();
+    brands.mockRestore();
   }
 });
 
