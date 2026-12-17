@@ -19,6 +19,16 @@ export const modelSchema = z.object({
   Value: z.number(),
 });
 
+export function parseYearValue(value: string) {
+  const match = /^(\d+)-(\d+)$/.exec(value.trim());
+  const year = Number(match?.[1]);
+  const fuelCode = Number(match?.[2]);
+  if (!Number.isSafeInteger(year) || !Number.isSafeInteger(fuelCode)) {
+    throw new Error(`Invalid FIPE model year and fuel code: ${value}`);
+  }
+  return { year, fuelCode };
+}
+
 export const yearSchema = z.object({
   Label: z.string(),
   Value: z.string(),

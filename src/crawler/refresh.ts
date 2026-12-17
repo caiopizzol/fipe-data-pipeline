@@ -1,6 +1,7 @@
 import type { CrawlBacklog } from "../db/repository.js";
 import type { ReferenceTable } from "../fipe/types.js";
 import { parseReferenceMonth } from "./reference.js";
+import { writeOutput, writeError } from "../output.js";
 
 const REFRESH_LOCK_KEY = "fipe_refresh";
 
@@ -214,8 +215,8 @@ export async function completePendingPublicationSideEffects(
 }
 
 export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshExitCode> {
-  const log = options.log ?? ((message: string) => console.log(message));
-  const errorLog = options.error ?? ((message: string) => console.error(message));
+  const log = options.log ?? writeOutput;
+  const errorLog = options.error ?? writeError;
   let healthcheckUrl: string | undefined;
   let lock: RefreshLock | undefined;
   let exitCode: RefreshExitCode = 1;

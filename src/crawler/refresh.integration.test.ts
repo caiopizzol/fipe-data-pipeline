@@ -10,6 +10,10 @@ vi.mock("../fipe/client.js", () => ({
       { Codigo: 1, Mes: "janeiro/2026" },
       { Codigo: 2, Mes: "fevereiro/2026" },
     ],
+    getBrands: async () => [{ Value: "59", Label: "Brand" }],
+    getModels: async () => ({ Modelos: [{ Value: 5940, Label: "Model" }] }),
+    getYears: async () => [{ Value: "2020-1", Label: "Gasolina" }],
+    getPrice: async () => ({ CodigoFipe: "123456-7", Valor: "R$ 100,00" }),
   },
 }));
 
@@ -69,6 +73,32 @@ beforeEach(() => {
   );
 });
 
+test("a malformed FIPE year is reported and the model is retried on the next crawl", async () => {
+  const processor = await vi.importActual<typeof import("./processor.js")>("./processor.js");
+  const { fipeClient } = await import("../fipe/client.js");
+  const { getCrawlBacklog } = await import("../db/repository.js");
+  const options = { referenceCode: 2, onProgress: vi.fn() };
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const years = vi.spyOn(fipeClient, "getYears");
+  try {
+    years.mockResolvedValueOnce([{ Value: "2020-diesel", Label: "Diesel" }]);
+    await processor.crawl(options);
+    expect(stderr).toHaveBeenCalledWith(expect.stringMatching(/5940.*reference 2.*2020-diesel/));
+    expect((await getCrawlBacklog(2)).uncrawledModels).toBe(1);
+
+    await processor.crawl(options);
+    expect(years).toHaveBeenCalledTimes(2);
+    expect(await getCrawlBacklog(2)).toEqual({
+      uncrawledBrands: 0,
+      uncrawledModels: 0,
+      uncrawledModelYears: 0,
+    });
+  } finally {
+    years.mockRestore();
+    stderr.mockRestore();
+  }
+});
+
 test.each([
   { priceCount: 8, exitCode: 1, published: false },
   { priceCount: 9, exitCode: 0, published: true },
@@ -90,10 +120,12 @@ test.each([
     const after = await sql`SELECT code, published_at FROM reference_tables ORDER BY code`;
     expect(after).toHaveLength(2);
     expect(after[0]).toEqual(before[0]);
-    expect(after[1]).toEqual({ code: 2, published_at: published ? expect.any(String) : null });
+    const timestamp: unknown = expect.any(String);
+    const progressHandler: unknown = expect.any(Function);
+    expect(after[1]).toEqual({ code: 2, published_at: published ? timestamp : null });
     expect(crawl).toHaveBeenCalledExactlyOnceWith({
       referenceCode: 2,
-      onProgress: expect.any(Function),
+      onProgress: progressHandler,
     });
     if (published) {
       expect(error).not.toHaveBeenCalled();

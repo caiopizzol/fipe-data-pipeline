@@ -8,6 +8,7 @@ import {
   yearsSchema,
 } from "./schemas.js";
 import type { Brand, ModelsResponse, Price, PriceParams, ReferenceTable, Year } from "./types.js";
+import { writeOutput } from "../output.js";
 
 const BASE_URL = "https://veiculos.fipe.org.br/api/veiculos";
 const VEHICLE_TYPE_CAR = 1;
@@ -38,7 +39,7 @@ export class FipeClient {
   private increaseThrottle(): void {
     const newThrottle = Math.min(this.currentThrottleMs * 2, env.MAX_THROTTLE_MS);
     if (newThrottle !== this.currentThrottleMs) {
-      console.log(
+      writeOutput(
         `Rate limited: increasing throttle from ${this.currentThrottleMs}ms to ${newThrottle}ms`,
       );
       this.currentThrottleMs = newThrottle;
@@ -51,7 +52,7 @@ export class FipeClient {
     if (this.successCount >= 10 && this.currentThrottleMs > env.RATE_LIMIT_MS) {
       const newThrottle = Math.max(Math.floor(this.currentThrottleMs * 0.75), env.RATE_LIMIT_MS);
       if (newThrottle !== this.currentThrottleMs) {
-        console.log(
+        writeOutput(
           `Throttle recovery: decreasing from ${this.currentThrottleMs}ms to ${newThrottle}ms`,
         );
         this.currentThrottleMs = newThrottle;
@@ -60,12 +61,12 @@ export class FipeClient {
     }
   }
 
-  private async request<T>(
+  private async request(
     endpoint: string,
     body: Record<string, unknown>,
     retries = env.MAX_RETRIES,
     attempt = 0,
-  ): Promise<T> {
+  ): Promise<unknown> {
     await this.throttle();
 
     let response: Response;
@@ -81,7 +82,7 @@ export class FipeClient {
     } catch (error) {
       if (retries > 0) {
         const waitTime = this.calculateBackoff(attempt);
-        console.log(
+        writeOutput(
           `Network error (${error instanceof Error ? error.message : String(error)}), waiting ${waitTime}ms before retry (${retries} retries left)`,
         );
         await sleep(waitTime);
@@ -100,16 +101,16 @@ export class FipeClient {
           : this.calculateBackoff(attempt, true);
 
         if (retries > 0) {
-          console.log(`429 received, waiting ${waitTime}ms before retry (${retries} retries left)`);
+          writeOutput(`429 received, waiting ${waitTime}ms before retry (${retries} retries left)`);
           await sleep(waitTime);
           return this.request(endpoint, body, retries - 1, attempt + 1);
         }
 
-        console.log(`429 exhausted retries, cooling down for ${waitTime}ms before failing`);
+        writeOutput(`429 exhausted retries, cooling down for ${waitTime}ms before failing`);
         await sleep(waitTime);
       } else if (retries > 0) {
         const waitTime = this.calculateBackoff(attempt);
-        console.log(
+        writeOutput(
           `HTTP ${response.status}, waiting ${waitTime}ms before retry (${retries} retries left)`,
         );
         await sleep(waitTime);
@@ -118,7 +119,7 @@ export class FipeClient {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
 
-    const data = await response.json();
+    const data: unknown = await response.json();
 
     const errorResult = fipeErrorSchema.safeParse(data);
     if (errorResult.success) {
@@ -126,16 +127,16 @@ export class FipeClient {
     }
 
     this.recordSuccess();
-    return data as T;
+    return data;
   }
 
   async getReferenceTables(): Promise<ReferenceTable[]> {
-    const data = await this.request<unknown>("ConsultarTabelaDeReferencia", {});
+    const data = await this.request("ConsultarTabelaDeReferencia", {});
     return referenceTablesSchema.parse(data);
   }
 
   async getBrands(referenceCode: number): Promise<Brand[]> {
-    const data = await this.request<unknown>("ConsultarMarcas", {
+    const data = await this.request("ConsultarMarcas", {
       codigoTipoVeiculo: VEHICLE_TYPE_CAR,
       codigoTabelaReferencia: referenceCode,
     });
@@ -143,7 +144,7 @@ export class FipeClient {
   }
 
   async getModels(referenceCode: number, brandCode: string): Promise<ModelsResponse> {
-    const data = await this.request<unknown>("ConsultarModelos", {
+    const data = await this.request("ConsultarModelos", {
       codigoTipoVeiculo: VEHICLE_TYPE_CAR,
       codigoTabelaReferencia: referenceCode,
       codigoMarca: brandCode,
@@ -152,7 +153,7 @@ export class FipeClient {
   }
 
   async getYears(referenceCode: number, brandCode: string, modelCode: string): Promise<Year[]> {
-    const data = await this.request<unknown>("ConsultarAnoModelo", {
+    const data = await this.request("ConsultarAnoModelo", {
       codigoTipoVeiculo: VEHICLE_TYPE_CAR,
       codigoTabelaReferencia: referenceCode,
       codigoMarca: brandCode,
@@ -162,7 +163,7 @@ export class FipeClient {
   }
 
   async getPrice(params: PriceParams): Promise<Price> {
-    const data = await this.request<unknown>("ConsultarValorComTodosParametros", {
+    const data = await this.request("ConsultarValorComTodosParametros", {
       codigoTipoVeiculo: VEHICLE_TYPE_CAR,
       codigoTabelaReferencia: params.referenceCode,
       codigoMarca: params.brandCode,

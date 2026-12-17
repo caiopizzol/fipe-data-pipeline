@@ -1,4 +1,6 @@
-const noComments = {
+import { defineRule } from "@oxlint/plugins";
+
+const noComments = defineRule({
   meta: {
     type: "suggestion",
     messages: {
@@ -16,6 +18,6 @@ const noComments = {
       },
     };
   },
-};
+});
 
 export default { meta: { name: "comments" }, rules: { "no-comments": noComments } };

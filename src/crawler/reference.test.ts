@@ -7,3 +7,10 @@ describe("parseReferenceMonth", () => {
     expect(parseReferenceMonth("Março/2024")).toEqual({ month: 3, year: 2024 });
   });
 });
+
+test.each(["março", "março/20xx", "unknown/2024", "janeiro/2025/01"])(
+  "rejects invalid FIPE month %s",
+  (value) => {
+    expect(() => parseReferenceMonth(value)).toThrow("Invalid FIPE reference month");
+  },
+);

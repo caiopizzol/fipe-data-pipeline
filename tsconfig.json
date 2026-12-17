@@ -1,6 +1,10 @@
 {
   "compilerOptions": {
     "strict": true,
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
+    "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "types": ["bun"]
   }
