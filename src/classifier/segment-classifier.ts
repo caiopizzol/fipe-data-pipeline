@@ -34,7 +34,6 @@ export async function classifyModels(models: ModelInput[]): Promise<Classificati
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const results: ClassificationResult[] = [];
 
-  // Process in batches to reduce API calls
   const BATCH_SIZE = 20;
 
   for (let i = 0; i < models.length; i += BATCH_SIZE) {
@@ -66,7 +65,6 @@ export async function classifyModels(models: ModelInput[]): Promise<Classificati
 
       for (let j = 0; j < batch.length; j++) {
         const line = lines[j] || "";
-        // Extract segment from response (handle numbered format like "1. SUV")
         const segmentMatch = line.replace(/^\d+\.\s*/, "").trim();
         const segment = SEGMENTS.find((s) => s.toLowerCase() === segmentMatch.toLowerCase());
 
@@ -82,13 +80,11 @@ export async function classifyModels(models: ModelInput[]): Promise<Classificati
         }
       }
 
-      // Rate limiting between batches
       if (i + BATCH_SIZE < models.length) {
         await new Promise((r) => setTimeout(r, 500));
       }
     } catch (error) {
       console.error(`Error classifying batch starting at ${i}:`, error);
-      // Add null results for failed batch
       for (const model of batch) {
         results.push({ id: model.id, segment: null });
       }

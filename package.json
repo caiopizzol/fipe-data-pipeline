@@ -12,7 +12,7 @@
     "restore-drill": "bun src/index.ts restore-drill",
     "prepare": "test ! -x node_modules/.bin/vp || vp config --no-agent",
     "test": "vp test run",
-    "check": "vp check && vp test run",
+    "check": "sh scripts/check-suppressions.sh && vp check && vp test run",
     "db:push": "drizzle-kit push",
     "lint": "vp lint",
     "lint:fix": "vp lint --fix",

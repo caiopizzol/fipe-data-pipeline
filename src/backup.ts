@@ -1,14 +1,6 @@
 import { unlink } from "node:fs/promises";
 import { env } from "./config.js";
 
-// Disaster-recovery backups: pg_dump -Fc uploaded to S3-compatible object
-// storage (e.g. Cloudflare R2) via aws-cli, with daily + monthly retention and
-// a restore drill. These two commands require the R2_* env vars; the
-// crawl/status/classify commands are unaffected. The
-// configured DB role needs read access to every table for a complete dump (the
-// predefined pg_read_all_data role works) and CREATEDB for the restore drill's
-// throwaway scratch database, which it always drops afterward.
-
 const DAILY_PREFIX = "daily/";
 const MONTHLY_PREFIX = "monthly/";
 const DAILY_KEEP = 14;
@@ -61,12 +53,10 @@ async function run(cmd: string[], runEnv?: Record<string, string>): Promise<stri
   return stdout;
 }
 
-// 20260528T220000Z — lexicographically sortable == chronological.
 function utcStamp(d: Date): string {
   return d.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
 }
 
-// Swap the database name in a postgres:// URL, preserving query params.
 function withDatabase(url: string, dbName: string): string {
   const u = new URL(url);
   u.pathname = `/${dbName}`;
@@ -143,9 +133,6 @@ export async function runBackup(): Promise<void> {
     await s3Copy(r2, tmp, `s3://${r2.bucket}/${dailyKey}`);
     console.log(`[backup] uploaded ${dailyKey}`);
 
-    // Keep one dump per month, created by the first successful run of the month
-    // (checked by existence, not the calendar day) so a missed run on the 1st
-    // does not skip the monthly point.
     const ym = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
     const monthlyKey = `${MONTHLY_PREFIX}fipe-${ym}.dump`;
     if (!(await s3DumpKeys(r2, MONTHLY_PREFIX)).includes(monthlyKey)) {
@@ -162,8 +149,6 @@ export async function runBackup(): Promise<void> {
   }
 }
 
-// Download the newest daily dump, verify its archive TOC, then fully restore it
-// into a throwaway scratch DB and assert a non-empty prices table before dropping.
 export async function runRestoreDrill(): Promise<void> {
   const r2 = requireR2();
   const keys = (await s3DumpKeys(r2, DAILY_PREFIX)).sort();

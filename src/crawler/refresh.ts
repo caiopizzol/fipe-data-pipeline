@@ -124,9 +124,7 @@ async function pingHealthcheck(
 
   try {
     await fetch(url);
-  } catch {
-    // Healthchecks must never affect refresh correctness.
-  }
+  } catch {}
 }
 
 async function acquireRefreshLock(): Promise<RefreshLock | undefined> {
@@ -134,7 +132,6 @@ async function acquireRefreshLock(): Promise<RefreshLock | undefined> {
   const reservedSql = await postgresClient.reserve();
 
   try {
-    // Session-level advisory locks must be acquired and released on the same connection.
     const [lock] = await reservedSql<{ acquired: boolean }[]>`
       SELECT pg_try_advisory_lock(hashtext(${REFRESH_LOCK_KEY})) AS acquired
     `;
@@ -327,9 +324,6 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshE
         errorLog(`[refresh] failed to release advisory lock: ${errorMessage(error)}`);
       }
     }
-    // A lock-held no-op must stay silent: daily "already running" success
-    // pings would mask a wedged refresh from the healthcheck's missed-ping
-    // alerting. Failures ping even without the lock (e.g. DB unreachable).
     if (lock || exitCode !== 0) {
       await pingHealthcheck(healthcheckUrl, exitCode === 0 ? "success" : "fail");
     }
