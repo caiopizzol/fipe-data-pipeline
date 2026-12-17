@@ -31,8 +31,6 @@ export class FipeClient {
   }
 
   private calculateBackoff(attempt: number, is429 = false): number {
-    // For 429s, use longer base delay (5s, 10s, 20s, 40s...)
-    // For other errors, use standard delay (1s, 2s, 4s, 8s...)
     const baseDelay = is429 ? 5000 : 1000;
     return baseDelay * 2 ** attempt;
   }
@@ -50,7 +48,6 @@ export class FipeClient {
 
   private recordSuccess(): void {
     this.successCount++;
-    // After 10 consecutive successes, reduce throttle by 25%
     if (this.successCount >= 10 && this.currentThrottleMs > env.RATE_LIMIT_MS) {
       const newThrottle = Math.max(Math.floor(this.currentThrottleMs * 0.75), env.RATE_LIMIT_MS);
       if (newThrottle !== this.currentThrottleMs) {
@@ -97,7 +94,6 @@ export class FipeClient {
       if (response.status === 429) {
         this.increaseThrottle();
 
-        // Check for Retry-After header
         const retryAfter = response.headers.get("Retry-After");
         const waitTime = retryAfter
           ? Number.parseInt(retryAfter, 10) * 1000
@@ -109,7 +105,6 @@ export class FipeClient {
           return this.request(endpoint, body, retries - 1, attempt + 1);
         }
 
-        // Exhausted retries - wait before throwing to give API time to recover
         console.log(`429 exhausted retries, cooling down for ${waitTime}ms before failing`);
         await sleep(waitTime);
       } else if (retries > 0) {
@@ -125,7 +120,6 @@ export class FipeClient {
 
     const data = await response.json();
 
-    // Check for FIPE error response
     const errorResult = fipeErrorSchema.safeParse(data);
     if (errorResult.success) {
       throw new Error(`FIPE error: ${errorResult.data.erro}`);

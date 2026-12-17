@@ -7,7 +7,6 @@ import { parseReferenceMonth } from "./reference.js";
 export { parseReferenceMonth } from "./reference.js";
 
 function parseYearValue(value: string): { year: number; fuelCode: number } {
-  // Format: "2020-1" (year-fuelCode)
   const [yearStr, fuelCodeStr] = value.split("-");
   return {
     year: Number.parseInt(yearStr, 10),
@@ -16,7 +15,6 @@ function parseYearValue(value: string): { year: number; fuelCode: number } {
 }
 
 function parsePrice(valor: string): string {
-  // "R$ 4.147,00" -> "4147.00"
   return valor.replace("R$ ", "").replace(/\./g, "").replace(",", ".");
 }
 
@@ -34,11 +32,9 @@ interface CrawlOptions {
 export async function crawl(options: CrawlOptions = {}): Promise<void> {
   const log = options.onProgress ?? console.log;
 
-  // Get reference tables from API
   log("Fetching reference tables...");
   const allRefs = await fipeClient.getReferenceTables();
 
-  // Filter to specific reference, year/month, or default to current year
   const currentYear = new Date().getFullYear();
   const years = options.years ?? [currentYear];
 
@@ -67,13 +63,11 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
 
     log(`\nProcessing reference ${ref.Codigo} (${ref.Mes.trim()})...`);
 
-    // Clear crawl status if --force
     if (options.force) {
       log("  Force mode: clearing crawl status...");
       await repo.clearCrawlStatus(refRecord.id);
     }
 
-    // Phase 1: Crawl brands (always fetch - cheap API call)
     log("  Phase 1: Crawling brands...");
     const apiBrands = await fipeClient.getBrands(ref.Codigo);
     const filteredBrands = options.brandCodes
@@ -86,7 +80,6 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
     }
     log(`    Crawled ${filteredBrands.length} brands`);
 
-    // Phase 2: Crawl models for each uncrawled brand
     const uncrawledBrands = await repo.getUncrawledReferenceBrands(refRecord.id);
     if (uncrawledBrands.length > 0) {
       log(`  Phase 2: Crawling models for ${uncrawledBrands.length} brands...`);
@@ -106,7 +99,6 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
             );
             await repo.upsertReferenceModel(refRecord.id, modelRecord.id);
 
-            // Classify new models (if enabled)
             if (isNew && options.classify) {
               const segment = await classifySingleModel(brand.name, m.Label);
               if (segment) {
@@ -116,12 +108,10 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
             }
           }
 
-          // Only mark as crawled if we fetched ALL models (no filter)
           if (!options.modelCodes) {
             await repo.markReferenceBrandModelsCrawled(brand.id);
           }
         } catch {
-          // Models fetch failed - leave uncrawled for retry
           log(`    Error crawling models for ${brand.name}`);
         }
       }
@@ -129,7 +119,6 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
       log("  Phase 2: Models already crawled");
     }
 
-    // Phase 3: Crawl model-years for each uncrawled model
     const uncrawledModels = await repo.getUncrawledReferenceModels(refRecord.id);
     if (uncrawledModels.length > 0) {
       log(`  Phase 3: Crawling years for ${uncrawledModels.length} models...`);
@@ -164,9 +153,7 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
           }
 
           await repo.markReferenceModelYearsCrawled(model.id);
-        } catch {
-          // Years fetch failed - leave uncrawled for retry
-        }
+        } catch {}
 
         bar.increment();
       }
@@ -176,7 +163,6 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
       log("  Phase 3: Model-years already crawled");
     }
 
-    // Phase 4: Fetch prices for each uncrawled model-year
     const uncrawledModelYears = await repo.getUncrawledReferenceModelYears(refRecord.id);
     if (uncrawledModelYears.length > 0) {
       log(`  Phase 4: Fetching ${uncrawledModelYears.length} prices...`);
@@ -210,9 +196,7 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
           await repo.markReferenceModelYearPriceCrawled(my.id);
           totalPrices++;
           refPrices++;
-        } catch {
-          // Price fetch failed - leave uncrawled for retry
-        }
+        } catch {}
 
         bar.increment();
       }

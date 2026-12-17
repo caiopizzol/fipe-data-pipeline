@@ -3,8 +3,11 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   fmt: { ignorePatterns: ["/CHANGELOG.md"] },
   lint: {
-    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
-    rules: { "vite-plus/prefer-vite-plus-imports": "error" },
+    jsPlugins: [
+      "./scripts/no-comments.js",
+      { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
+    ],
+    rules: { "comments/no-comments": "error", "vite-plus/prefer-vite-plus-imports": "error" },
     options: { typeAware: true, typeCheck: true },
   },
   staged: {

@@ -108,7 +108,6 @@ export const prices = pgTable(
   ],
 );
 
-// Crawl status tracking tables (per reference)
 export const referenceBrands = pgTable(
   "reference_brands",
   {

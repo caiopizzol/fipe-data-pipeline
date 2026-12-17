@@ -18,7 +18,6 @@ export interface CrawlBacklog {
   uncrawledModelYears: number;
 }
 
-// Reference Tables
 export async function upsertReferenceTable(code: number, month: number, year: number) {
   const [existing] = await db.select().from(referenceTables).where(eq(referenceTables.code, code));
 
@@ -74,7 +73,6 @@ export async function clearCrawlStatus(referenceId: number) {
   await db.delete(referenceBrands).where(eq(referenceBrands.referenceTableId, referenceId));
 }
 
-// Brands
 export async function upsertBrand(fipeCode: string, name: string) {
   const [existing] = await db.select().from(brands).where(eq(brands.fipeCode, fipeCode));
 
@@ -85,7 +83,6 @@ export async function upsertBrand(fipeCode: string, name: string) {
   return inserted;
 }
 
-// Models
 export async function upsertModel(brandId: number, fipeCode: string, name: string) {
   const [existing] = await db
     .select()
@@ -99,7 +96,6 @@ export async function upsertModel(brandId: number, fipeCode: string, name: strin
   return { model: inserted, isNew: true };
 }
 
-// Model Years
 export async function upsertModelYear(
   modelId: number,
   year: number,
@@ -127,7 +123,6 @@ export async function upsertModelYear(
   return inserted;
 }
 
-// Prices
 export async function upsertPrice(
   modelYearId: number,
   referenceTableId: number,
@@ -140,7 +135,6 @@ export async function upsertPrice(
     .where(and(eq(prices.modelYearId, modelYearId), eq(prices.referenceTableId, referenceTableId)));
 
   if (existing) {
-    // Update if price changed
     if (existing.priceBrl !== priceBrl) {
       await db
         .update(prices)
@@ -158,7 +152,6 @@ export async function upsertPrice(
   return inserted;
 }
 
-// Stats
 export async function getStats() {
   const [brandsCount] = await db.select({ count: count() }).from(brands);
   const [modelsCount] = await db.select({ count: count() }).from(models);
@@ -256,7 +249,6 @@ export async function markPublishedReferencesBackedUp() {
     .where(and(isNotNull(referenceTables.publishedAt), isNull(referenceTables.backupCompletedAt)));
 }
 
-// Segment Classification
 export async function getModelsWithoutSegment() {
   return db
     .select({
@@ -292,7 +284,6 @@ export async function getModelById(modelId: number) {
   return model;
 }
 
-// Reference Brands (crawl status tracking)
 export async function upsertReferenceBrand(referenceTableId: number, brandId: number) {
   const [existing] = await db
     .select()
@@ -339,7 +330,6 @@ export async function markReferenceBrandModelsCrawled(referenceBrandId: number) 
     .where(eq(referenceBrands.id, referenceBrandId));
 }
 
-// Reference Models (crawl status tracking)
 export async function upsertReferenceModel(referenceTableId: number, modelId: number) {
   const [existing] = await db
     .select()
@@ -390,7 +380,6 @@ export async function markReferenceModelYearsCrawled(referenceModelId: number) {
     .where(eq(referenceModels.id, referenceModelId));
 }
 
-// Reference Model Years (crawl status tracking)
 export async function upsertReferenceModelYear(referenceTableId: number, modelYearId: number) {
   const [existing] = await db
     .select()

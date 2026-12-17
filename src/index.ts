@@ -9,10 +9,6 @@ import { getModelsWithoutSegment, updateModelSegment } from "./db/repository.js"
 
 const program = new Command();
 
-/**
- * Parse a flexible number input (single value, range, or list)
- * Examples: "2023" -> [2023], "2020-2023" -> [2020,2021,2022,2023], "1,3,6" -> [1,3,6]
- */
 function parseNumberList(value: string): number[] {
   const results: number[] = [];
   for (const part of value.split(",")) {
@@ -88,7 +84,6 @@ program
   .option("-n, --dry-run", "Show what would be classified without making changes")
   .action(async (options) => {
     try {
-      // Batch classification
       const modelsToClassify = await getModelsWithoutSegment();
 
       if (modelsToClassify.length === 0) {
