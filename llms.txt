@@ -18,6 +18,8 @@ bun run status
 Use migrations/ for existing databases. The bootstrap in initial.sql includes the checkpoint tables
 and latest_prices. db:push alone omits that view. A successful status only confirms table counts.
 When running the CLI inside Docker, localhost refers to the container. Use a reachable database host.
+In older .env files, move trailing comments on RATE_LIMIT_MS and MAX_THROTTLE_MS to separate lines.
+Docker includes those comments in the values, which must be numeric.
 
 ## Choose the operation
 

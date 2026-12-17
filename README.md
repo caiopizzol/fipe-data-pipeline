@@ -40,9 +40,9 @@ rode `bun src/index.ts --help` para consultar os comandos.
 
 ## Via Docker
 
-Antes de iniciar o container, configure `DATABASE_URL` com um endereço acessível de dentro dele.
-No Docker Desktop, use `host.docker.internal:5433` para acessar o banco local do exemplo.
-Dentro do container, `localhost` aponta para o próprio container.
+No Docker Desktop, use `host.docker.internal:5433` em `DATABASE_URL` para acessar o banco do exemplo.
+No container, `localhost` aponta para ele mesmo. Em arquivos `.env` antigos, mova os comentários
+após `RATE_LIMIT_MS` e `MAX_THROTTLE_MS` para linhas próprias. O Docker os inclui no valor.
 
 ```sh
 docker build -t fipe-crawler .
