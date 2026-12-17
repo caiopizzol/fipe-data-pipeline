@@ -90,10 +90,12 @@ test.each([
     const after = await sql`SELECT code, published_at FROM reference_tables ORDER BY code`;
     expect(after).toHaveLength(2);
     expect(after[0]).toEqual(before[0]);
-    expect(after[1]).toEqual({ code: 2, published_at: published ? expect.any(String) : null });
+    const timestamp: unknown = expect.any(String);
+    const progressHandler: unknown = expect.any(Function);
+    expect(after[1]).toEqual({ code: 2, published_at: published ? timestamp : null });
     expect(crawl).toHaveBeenCalledExactlyOnceWith({
       referenceCode: 2,
-      onProgress: expect.any(Function),
+      onProgress: progressHandler,
     });
     if (published) {
       expect(error).not.toHaveBeenCalled();

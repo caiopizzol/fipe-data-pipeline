@@ -1,39 +1,16 @@
 #!/usr/bin/env node
 import { Command } from "commander";
+import { z } from "zod";
+import { crawlOptions } from "./crawl-options.js";
 import { runBackup, runRestoreDrill } from "./backup.js";
 import { classifyModels } from "./classifier/segment-classifier.js";
 import { crawl, status } from "./crawler/processor.js";
 import { runRefresh } from "./crawler/refresh.js";
 import { closeConnection } from "./db/connection.js";
 import { getModelsWithoutSegment, updateModelSegment } from "./db/repository.js";
+import { writeOutput, writeError } from "./output.js";
 
 const program = new Command();
-
-function parseNumberList(value: string): number[] {
-  const results: number[] = [];
-  for (const part of value.split(",")) {
-    if (part.includes("-")) {
-      const [start, end] = part.split("-").map((v) => Number.parseInt(v.trim(), 10));
-      for (let i = start; i <= end; i++) {
-        results.push(i);
-      }
-    } else {
-      results.push(Number.parseInt(part.trim(), 10));
-    }
-  }
-  return [...new Set(results)].sort((a, b) => a - b);
-}
-
-function parseCommaSeparated(value: string): string[] {
-  return [
-    ...new Set(
-      value
-        .split(",")
-        .map((v) => v.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
 
 function markCommandFailed(): void {
   process.exitCode = 1;
@@ -49,19 +26,11 @@ program
   .option("-m, --model <codes>", "Model code(s), comma-separated (requires --brand)")
   .option("-c, --classify", "Classify new models by segment using AI")
   .option("-f, --force", "Re-fetch all data, ignoring sync status")
-  .action(async (options) => {
+  .action(async (options: unknown) => {
     try {
-      await crawl({
-        referenceCode: options.reference ? Number.parseInt(options.reference, 10) : undefined,
-        years: options.year ? parseNumberList(options.year) : undefined,
-        months: options.month ? parseNumberList(options.month) : undefined,
-        brandCodes: options.brand ? parseCommaSeparated(options.brand) : undefined,
-        modelCodes: options.model ? parseCommaSeparated(options.model) : undefined,
-        classify: options.classify,
-        force: options.force,
-      });
+      await crawl(crawlOptions.parse(options));
     } catch (err) {
-      console.error("Crawl failed:", err);
+      writeError("Crawl failed:", err);
       markCommandFailed();
     }
   });
@@ -73,7 +42,7 @@ program
     try {
       await status();
     } catch (err) {
-      console.error("Status failed:", err);
+      writeError("Status failed:", err);
       markCommandFailed();
     }
   });
@@ -82,29 +51,30 @@ program
   .command("classify")
   .description("Classify models by segment using AI")
   .option("-n, --dry-run", "Show what would be classified without making changes")
-  .action(async (options) => {
+  .action(async (options: unknown) => {
     try {
+      const { dryRun } = z.object({ dryRun: z.boolean().optional() }).parse(options);
       const modelsToClassify = await getModelsWithoutSegment();
 
       if (modelsToClassify.length === 0) {
-        console.log("All models are already classified.");
+        writeOutput("All models are already classified.");
         return;
       }
 
-      console.log(`Found ${modelsToClassify.length} models without segment.`);
+      writeOutput(`Found ${modelsToClassify.length} models without segment.`);
 
-      if (options.dryRun) {
-        console.log("\nDry run - would classify:");
+      if (dryRun) {
+        writeOutput("\nDry run - would classify:");
         for (const model of modelsToClassify.slice(0, 20)) {
-          console.log(`  - ${model.brandName} ${model.modelName}`);
+          writeOutput(`  - ${model.brandName} ${model.modelName}`);
         }
         if (modelsToClassify.length > 20) {
-          console.log(`  ... and ${modelsToClassify.length - 20} more`);
+          writeOutput(`  ... and ${modelsToClassify.length - 20} more`);
         }
         return;
       }
 
-      console.log("\nClassifying models...");
+      writeOutput("\nClassifying models...");
       const results = await classifyModels(modelsToClassify);
 
       let classified = 0;
@@ -119,9 +89,9 @@ program
         }
       }
 
-      console.log(`\nDone! Classified: ${classified}, Failed: ${failed}`);
+      writeOutput(`\nDone! Classified: ${classified}, Failed: ${failed}`);
     } catch (err) {
-      console.error("Classification failed:", err);
+      writeError("Classification failed:", err);
       markCommandFailed();
     }
   });
@@ -130,8 +100,9 @@ program
   .command("refresh")
   .description("Crawl and publish new complete FIPE reference tables")
   .option("--backup", "Run backup after publishing at least one reference")
-  .action(async (options: { backup?: boolean }) => {
-    const exitCode = await runRefresh({ backup: options.backup === true });
+  .action(async (options: unknown) => {
+    const { backup } = z.object({ backup: z.boolean().optional() }).parse(options);
+    const exitCode = await runRefresh({ backup });
     if (exitCode !== 0) {
       process.exitCode = exitCode;
     }
@@ -144,7 +115,7 @@ program
     try {
       await runBackup();
     } catch (err) {
-      console.error("Backup failed:", err);
+      writeError("Backup failed:", err);
       markCommandFailed();
     }
   });
@@ -156,7 +127,7 @@ program
     try {
       await runRestoreDrill();
     } catch (err) {
-      console.error("Restore drill failed:", err);
+      writeError("Restore drill failed:", err);
       markCommandFailed();
     }
   });
@@ -170,6 +141,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("Command failed:", err);
+  writeError("Command failed:", err);
   markCommandFailed();
 });

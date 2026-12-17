@@ -18,6 +18,11 @@ export interface CrawlBacklog {
   uncrawledModelYears: number;
 }
 
+function requireInserted<T>(row: T | undefined, table: string): T {
+  if (!row) throw new Error(`Insert into ${table} returned no row`);
+  return row;
+}
+
 export async function upsertReferenceTable(code: number, month: number, year: number) {
   const [existing] = await db.select().from(referenceTables).where(eq(referenceTables.code, code));
 
@@ -25,7 +30,7 @@ export async function upsertReferenceTable(code: number, month: number, year: nu
 
   const [inserted] = await db.insert(referenceTables).values({ code, month, year }).returning();
 
-  return inserted;
+  return requireInserted(inserted, "reference_tables");
 }
 
 export async function markReferenceCrawled(code: number) {
@@ -80,7 +85,7 @@ export async function upsertBrand(fipeCode: string, name: string) {
 
   const [inserted] = await db.insert(brands).values({ fipeCode, name }).returning();
 
-  return inserted;
+  return requireInserted(inserted, "brands");
 }
 
 export async function upsertModel(brandId: number, fipeCode: string, name: string) {
@@ -93,7 +98,7 @@ export async function upsertModel(brandId: number, fipeCode: string, name: strin
 
   const [inserted] = await db.insert(models).values({ brandId, fipeCode, name }).returning();
 
-  return { model: inserted, isNew: true };
+  return { model: requireInserted(inserted, "models"), isNew: true };
 }
 
 export async function upsertModelYear(
@@ -120,7 +125,7 @@ export async function upsertModelYear(
     .values({ modelId, year, fuelCode, fuelName })
     .returning();
 
-  return inserted;
+  return requireInserted(inserted, "model_years");
 }
 
 export async function upsertPrice(
@@ -149,7 +154,7 @@ export async function upsertPrice(
     .values({ modelYearId, referenceTableId, fipeCode, priceBrl })
     .returning();
 
-  return inserted;
+  return requireInserted(inserted, "prices");
 }
 
 export async function getStats() {
@@ -302,7 +307,7 @@ export async function upsertReferenceBrand(referenceTableId: number, brandId: nu
     .values({ referenceTableId, brandId })
     .returning();
 
-  return inserted;
+  return requireInserted(inserted, "reference_brands");
 }
 
 export async function getUncrawledReferenceBrands(referenceTableId: number) {
@@ -348,7 +353,7 @@ export async function upsertReferenceModel(referenceTableId: number, modelId: nu
     .values({ referenceTableId, modelId })
     .returning();
 
-  return inserted;
+  return requireInserted(inserted, "reference_models");
 }
 
 export async function getUncrawledReferenceModels(referenceTableId: number) {
@@ -398,7 +403,7 @@ export async function upsertReferenceModelYear(referenceTableId: number, modelYe
     .values({ referenceTableId, modelYearId })
     .returning();
 
-  return inserted;
+  return requireInserted(inserted, "reference_model_years");
 }
 
 export async function getUncrawledReferenceModelYears(referenceTableId: number) {

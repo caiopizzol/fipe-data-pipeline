@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { writeError } from "./output.js";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
@@ -17,7 +18,7 @@ const envSchema = z.object({
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  console.error("Invalid environment variables:", parsed.error.flatten());
+  writeError("Invalid environment variables:", parsed.error.flatten());
   process.exit(1);
 }
 

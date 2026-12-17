@@ -1,5 +1,7 @@
 import { unlink } from "node:fs/promises";
+import { z } from "zod";
 import { env } from "./config.js";
+import { writeOutput } from "./output.js";
 
 const DAILY_PREFIX = "daily/";
 const MONTHLY_PREFIX = "monthly/";
@@ -29,16 +31,16 @@ function requireR2(): R2Config {
   };
 }
 
-function awsEnv(r2: R2Config): Record<string, string> {
+function awsEnv(r2: R2Config) {
   return {
-    ...(process.env as Record<string, string>),
+    ...process.env,
     AWS_ACCESS_KEY_ID: r2.accessKeyId,
     AWS_SECRET_ACCESS_KEY: r2.secretAccessKey,
     AWS_DEFAULT_REGION: "auto",
   };
 }
 
-async function run(cmd: string[], runEnv?: Record<string, string>): Promise<string> {
+async function run(cmd: string[], runEnv?: NodeJS.ProcessEnv): Promise<string> {
   const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", env: runEnv });
   const [stdout, stderr, code] = await Promise.all([
     new Response(proc.stdout).text(),
@@ -63,6 +65,10 @@ function withDatabase(url: string, dbName: string): string {
   return u.toString();
 }
 
+const listingSchema = z.object({
+  Contents: z.array(z.object({ Key: z.string() })).optional(),
+});
+
 async function s3DumpKeys(r2: R2Config, prefix: string): Promise<string[]> {
   const out = await run(
     [
@@ -81,7 +87,7 @@ async function s3DumpKeys(r2: R2Config, prefix: string): Promise<string[]> {
     awsEnv(r2),
   );
   if (!out.trim()) return [];
-  const parsed = JSON.parse(out) as { Contents?: { Key: string }[] };
+  const parsed = listingSchema.parse(JSON.parse(out));
   return (parsed.Contents ?? []).map((o) => o.Key).filter((k) => k.endsWith(".dump"));
 }
 
@@ -125,25 +131,25 @@ export async function runBackup(): Promise<void> {
   const tmp = `/tmp/fipe-${stamp}.dump`;
 
   try {
-    console.log(`[backup] pg_dump -> ${tmp}`);
+    writeOutput(`[backup] pg_dump -> ${tmp}`);
     await run(["pg_dump", "-Fc", "--no-owner", "--no-privileges", "-f", tmp, env.DATABASE_URL]);
-    console.log(`[backup] dump ${(Bun.file(tmp).size / 1e6).toFixed(1)} MB`);
+    writeOutput(`[backup] dump ${(Bun.file(tmp).size / 1e6).toFixed(1)} MB`);
 
     const dailyKey = `${DAILY_PREFIX}fipe-${stamp}.dump`;
     await s3Copy(r2, tmp, `s3://${r2.bucket}/${dailyKey}`);
-    console.log(`[backup] uploaded ${dailyKey}`);
+    writeOutput(`[backup] uploaded ${dailyKey}`);
 
     const ym = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
     const monthlyKey = `${MONTHLY_PREFIX}fipe-${ym}.dump`;
     if (!(await s3DumpKeys(r2, MONTHLY_PREFIX)).includes(monthlyKey)) {
       await s3Copy(r2, tmp, `s3://${r2.bucket}/${monthlyKey}`);
-      console.log(`[backup] uploaded ${monthlyKey}`);
+      writeOutput(`[backup] uploaded ${monthlyKey}`);
     }
 
     const prunedDaily = await prune(r2, DAILY_PREFIX, DAILY_KEEP);
     const prunedMonthly = await prune(r2, MONTHLY_PREFIX, MONTHLY_KEEP);
-    console.log(`[backup] pruned daily=${prunedDaily} monthly=${prunedMonthly}`);
-    console.log("[backup] done");
+    writeOutput(`[backup] pruned daily=${prunedDaily} monthly=${prunedMonthly}`);
+    writeOutput("[backup] done");
   } finally {
     await unlink(tmp).catch(() => {});
   }
@@ -152,20 +158,20 @@ export async function runBackup(): Promise<void> {
 export async function runRestoreDrill(): Promise<void> {
   const r2 = requireR2();
   const keys = (await s3DumpKeys(r2, DAILY_PREFIX)).sort();
-  if (keys.length === 0) {
+  const latest = keys.at(-1);
+  if (!latest) {
     throw new Error("[restore-drill] no daily backups found");
   }
-  const latest = keys[keys.length - 1];
   const tmp = "/tmp/restore-drill.dump";
 
-  console.log(`[restore-drill] downloading ${latest}`);
+  writeOutput(`[restore-drill] downloading ${latest}`);
   await s3Copy(r2, `s3://${r2.bucket}/${latest}`, tmp);
 
   const toc = await run(["pg_restore", "-l", tmp]);
   const tocEntries = toc
     .split("\n")
     .filter((l) => /TABLE DATA|MATERIALIZED VIEW|INDEX|SEQUENCE/.test(l)).length;
-  console.log(`[restore-drill] archive TOC entries: ${tocEntries}`);
+  writeOutput(`[restore-drill] archive TOC entries: ${tocEntries}`);
 
   const adminUrl = withDatabase(env.DATABASE_URL, "postgres");
   const scratchUrl = withDatabase(env.DATABASE_URL, SCRATCH_DB);
@@ -184,7 +190,7 @@ export async function runRestoreDrill(): Promise<void> {
       (await run(["psql", scratchUrl, "-tAc", "SELECT count(*) FROM prices;"])).trim(),
       10,
     );
-    console.log(`[restore-drill] restored prices rows: ${count}`);
+    writeOutput(`[restore-drill] restored prices rows: ${count}`);
     if (!(count > 0)) {
       throw new Error("[restore-drill] restored database has 0 prices");
     }
@@ -199,5 +205,5 @@ export async function runRestoreDrill(): Promise<void> {
     ]).catch(() => {});
     await unlink(tmp).catch(() => {});
   }
-  console.log("[restore-drill] OK");
+  writeOutput("[restore-drill] OK");
 }

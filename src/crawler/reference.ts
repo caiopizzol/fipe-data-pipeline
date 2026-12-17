@@ -19,9 +19,15 @@ export function parseReferenceMonth(mes: string): ReferenceMonth {
     dezembro: 12,
   };
 
-  const [monthName, yearStr] = mes.trim().toLowerCase().split("/");
-  return {
-    month: months[monthName] || 0,
-    year: Number.parseInt(yearStr, 10),
-  };
+  const [monthName, yearStr, extra] = mes.trim().toLowerCase().split("/");
+  const month = monthName && months[monthName.trim()];
+  if (
+    typeof month !== "number" ||
+    !yearStr ||
+    !/^\d{4}$/.test(yearStr.trim()) ||
+    extra !== undefined
+  ) {
+    throw new Error(`Invalid FIPE reference month: ${mes}`);
+  }
+  return { month, year: Number(yearStr) };
 }

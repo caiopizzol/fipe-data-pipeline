@@ -2,17 +2,11 @@ import cliProgress from "cli-progress";
 import { classifySingleModel } from "../classifier/segment-classifier.js";
 import * as repo from "../db/repository.js";
 import { fipeClient } from "../fipe/client.js";
+import { parseYearValue } from "../fipe/schemas.js";
 import { parseReferenceMonth } from "./reference.js";
+import { writeOutput } from "../output.js";
 
 export { parseReferenceMonth } from "./reference.js";
-
-function parseYearValue(value: string): { year: number; fuelCode: number } {
-  const [yearStr, fuelCodeStr] = value.split("-");
-  return {
-    year: Number.parseInt(yearStr, 10),
-    fuelCode: Number.parseInt(fuelCodeStr, 10),
-  };
-}
 
 function parsePrice(valor: string): string {
   return valor.replace("R$ ", "").replace(/\./g, "").replace(",", ".");
@@ -30,7 +24,7 @@ interface CrawlOptions {
 }
 
 export async function crawl(options: CrawlOptions = {}): Promise<void> {
-  const log = options.onProgress ?? console.log;
+  const log = options.onProgress ?? writeOutput;
 
   log("Fetching reference tables...");
   const allRefs = await fipeClient.getReferenceTables();
@@ -236,9 +230,9 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
 
 export async function status(): Promise<void> {
   const stats = await repo.getStats();
-  console.log("\nDatabase status:");
-  console.log(`  References: ${stats.references}`);
-  console.log(`  Brands: ${stats.brands}`);
-  console.log(`  Models: ${stats.models}`);
-  console.log(`  Prices: ${stats.prices}`);
+  writeOutput("\nDatabase status:");
+  writeOutput(`  References: ${stats.references}`);
+  writeOutput(`  Brands: ${stats.brands}`);
+  writeOutput(`  Models: ${stats.models}`);
+  writeOutput(`  Prices: ${stats.prices}`);
 }
