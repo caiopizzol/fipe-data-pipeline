@@ -1,67 +1,41 @@
-# Feature map
+# Preview models waiting for classification
 
-## Preview models waiting for classification
+Run `bun src/index.ts classify --dry-run` (or `-n`) to see up to 20 unlabeled models and a count
+of the rest. The preview needs no AI key. It returns before calling AI or saving labels.
+Use the CLI flags for automation. Output wording may change.
 
-`classify --dry-run` lists models that need a segment label, without calling AI or saving changes.
-It shows up to 20 models and counts the rest. `-n` is the short form of `--dry-run`.
+## Try it with a disposable database
 
-**Verified:** Bun CLI, version 1.14.1, in two clean checkouts with fresh databases.
-
-### Try it
-
-You'll need Bun, running Docker, and Bash or Zsh. Start at the repo root in a clean checkout with
-no `.env` file. This uses a temporary PostgreSQL 17 database. No AI key is needed.
+Run this block from the repository root in Bash or Zsh with Bun and Docker available.
+It uses a temporary PostgreSQL 17 container and stops it when the subshell exits.
 
 ```sh
-bun install --frozen-lockfile
-fipe_preview_container=$(docker run --rm -d -e POSTGRES_PASSWORD=preview \
-  -p 127.0.0.1::5432 postgres:17-alpine)
-for attempt in $(seq 1 30); do
-  docker exec "$fipe_preview_container" pg_isready -h 127.0.0.1 -U postgres && break
-  sleep 1
-done
-fipe_preview_address=$(docker port "$fipe_preview_container" 5432/tcp)
-export DATABASE_URL="postgres://postgres:preview@$fipe_preview_address/postgres"
-docker exec -i "$fipe_preview_container" psql -U postgres -v ON_ERROR_STOP=1 < initial.sql
-docker exec -i "$fipe_preview_container" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+(
+  set -eu
+  bun install --frozen-lockfile
+  container=$(docker run --rm -d -e POSTGRES_PASSWORD=preview \
+    -p 127.0.0.1::5432 postgres:17-alpine)
+  trap 'docker stop "$container" >/dev/null' EXIT
+  for attempt in {1..30}; do
+    docker exec "$container" pg_isready -h 127.0.0.1 -U postgres && break
+    sleep 1
+  done
+  address=$(docker port "$container" 5432/tcp)
+  export DATABASE_URL="postgres://postgres:preview@$address/postgres"
+  docker exec -i "$container" psql -U postgres -v ON_ERROR_STOP=1 < initial.sql
+  docker exec -i "$container" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO brands (fipe_code, name) VALUES ('preview', 'Preview Brand');
 INSERT INTO models (brand_id, fipe_code, name, segment)
-SELECT id, 'pending', 'Pending Model', NULL FROM brands WHERE fipe_code = 'preview';
-INSERT INTO models (brand_id, fipe_code, name, segment)
-SELECT id, 'done', 'Labeled Model', 'SUV' FROM brands WHERE fipe_code = 'preview';
+VALUES (1, 'pending', 'Pending Model', NULL), (1, 'done', 'Labeled Model', 'SUV');
 SQL
-bun src/index.ts classify --help
-bun src/index.ts classify --dry-run
-docker exec "$fipe_preview_container" psql -U postgres -v ON_ERROR_STOP=1 -c \
-  "SELECT name, segment FROM models ORDER BY name;"
-docker stop "$fipe_preview_container"
-unset DATABASE_URL fipe_preview_container fipe_preview_address
+  bun --no-env-file src/index.ts classify --dry-run
+  docker exec "$container" psql -U postgres -v ON_ERROR_STOP=1 -c \
+    "SELECT name, segment FROM models ORDER BY name;"
+)
 ```
 
-Once the database is ready, each command should exit zero. The preview should show:
+The preview should list only `Preview Brand Pending Model`. The SQL result should still show
+`SUV` for `Labeled Model` and a blank segment for `Pending Model`.
 
-```text
-Found 1 models without segment.
-
-Dry run - would classify:
-  - Preview Brand Pending Model
-```
-
-`Labeled Model` should stay out of the preview. The SQL result should still show its `SUV` label
-and a blank label for `Pending Model`. Both runs passed these checks.
-
-If the database won't start or a later command fails, stop and clean up with
-`docker stop "$fipe_preview_container"`.
-
-### Where to look
-
-- [src/index.ts](src/index.ts) defines `classify`, `--dry-run`, and `-n`. The preview returns before
-  calling AI or saving labels. Use these CLI names for automation; output wording isn't a stable
-  selector. There are no UI selectors or keyboard shortcuts.
-- [src/db/repository.ts](src/db/repository.ts): `getModelsWithoutSegment` finds unlabeled models
-  and their brand names.
-
-### Test limits
-
-No automated test runs this route. Help output only confirms the flags. This replay checks the
-preview and unchanged labels, not AI accuracy, saving labels, or the 20-model limit.
+The [CLI test](src/cli.integration.test.ts) checks the empty list, the 20-model limit and
+unchanged labels. It does not evaluate AI accuracy.
