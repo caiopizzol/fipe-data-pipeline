@@ -4,7 +4,7 @@ import * as repo from "../db/repository.js";
 import { fipeClient } from "../fipe/client.js";
 import { parseYearValue } from "../fipe/schemas.js";
 import { parseReferenceMonth } from "./reference.js";
-import { writeOutput } from "../output.js";
+import { writeError, writeOutput } from "../output.js";
 
 export { parseReferenceMonth } from "./reference.js";
 
@@ -147,7 +147,12 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
           }
 
           await repo.markReferenceModelYearsCrawled(model.id);
-        } catch {}
+        } catch (error) {
+          writeError(
+            `Error crawling years for ${model.brandName} ${model.name} (model ${model.fipeCode}, reference ${ref.Codigo}):`,
+            error,
+          );
+        }
 
         bar.increment();
       }

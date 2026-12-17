@@ -5,5 +5,5 @@ export function writeOutput(message: string): void {
 }
 
 export function writeError(message: string, ...details: unknown[]): void {
-  process.stderr.write(`${format(message, ...details)}\n`);
+  process.stderr.write(`${format("%s", message, ...details)}\n`);
 }

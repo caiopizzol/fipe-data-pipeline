@@ -121,7 +121,7 @@ export async function classifySingleModel(
 
     const content = response.content[0];
     if (content?.type !== "text") {
-      return null;
+      throw new Error("Unexpected response type");
     }
 
     const segmentText = content.text.trim();
