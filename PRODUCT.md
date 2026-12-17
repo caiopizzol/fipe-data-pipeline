@@ -8,11 +8,11 @@ scheduler live outside this repository.
 ## Which data to use
 
 Read `latest_prices` for the latest published price of each model-year. A standalone `crawl`
-can leave unfinished work in the raw tables. Only `refresh` publishes a month. The publication
-checks catch outstanding work and drops in price count, but cannot guarantee complete coverage.
+can leave unfinished work in the raw tables. Only `refresh` publishes a month. It requires
+all checkpoints to be complete. After the first publication, each month must also have at least
+90% as many prices as the previous published month. These checks cannot guarantee full coverage.
 
-See the [schema](initial.sql), [migrations](migrations/) and [operator guide](README.md)
-for setup, scheduling, recovery and backups.
+See the [schema](initial.sql), [migrations](migrations/) and [operator guide](README.md).
 
 ## Checking changes
 
