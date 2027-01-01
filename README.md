@@ -6,14 +6,14 @@
 
 <p align="center">
   Coleta e processa dados históricos de preços de veículos da Tabela FIPE para PostgreSQL.
-  <br>
-  Parte do <a href="https://fipe.chat">fipe.chat</a> — os dados que a FIPE tem, a clareza que ela nunca deu.
+  <br>Parte do <a href="https://fipe.chat">fipe.chat</a> — os dados que a FIPE tem, a clareza que ela nunca deu.
 </p>
 
 <p align="center">
   <a href="https://github.com/caiopizzol/fipe-data-pipeline/releases"><img src="https://img.shields.io/github/v/release/caiopizzol/fipe-data-pipeline" alt="Release"></a>
   <a href="https://bun.sh"><img src="https://img.shields.io/badge/bun-1.x-f472b6" alt="Bun"></a>
   <a href="https://vite.plus"><img src="https://img.shields.io/badge/Vite%2B-tooling-646cff" alt="Vite+"></a>
+  <a href="LICENSE">Licença MIT</a>
 </p>
 
 ## Início rápido
