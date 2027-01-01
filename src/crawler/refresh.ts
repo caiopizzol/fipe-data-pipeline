@@ -30,6 +30,7 @@ export interface RefreshValidationDecision {
 
 export interface RefreshOptions {
   backup?: boolean;
+  start?: ReferenceCursor | "all";
   log?: (message: string) => void;
   error?: (message: string) => void;
 }
@@ -72,13 +73,22 @@ export function isReferenceNewerThan(
 export function selectTargetReferences(
   officialReferences: ReferenceTable[],
   latestPublished?: ReferenceCursor,
+  start?: ReferenceCursor | "all",
 ): RefreshReference[] {
-  return officialReferences
+  const ordered = officialReferences
     .map(toRefreshReference)
-    .filter((reference) =>
-      latestPublished ? isReferenceNewerThan(reference, latestPublished) : true,
-    )
     .sort((a, b) => a.year - b.year || a.month - b.month || a.code - b.code);
+  if (latestPublished) return ordered.filter((ref) => isReferenceNewerThan(ref, latestPublished));
+  if (start === "all") return ordered;
+  if (start) {
+    const targets = ordered.filter((ref) => !isReferenceNewerThan(start, ref));
+    if (targets.length === 0) {
+      const month = `${start.year}-${String(start.month).padStart(2, "0")}`;
+      throw new Error(`FIPE has no reference from ${month} onward`);
+    }
+    return targets;
+  }
+  return ordered.slice(-1);
 }
 
 export function getBacklogTotal(backlog: CrawlBacklog): number {
@@ -243,7 +253,10 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshE
     log("[refresh] fetching official reference tables");
     const officialReferences = await fipeClient.getReferenceTables();
     const latestPublished = await repo.getLatestPublishedReference();
-    const targets = selectTargetReferences(officialReferences, latestPublished);
+    const targets = selectTargetReferences(officialReferences, latestPublished, options.start);
+    if (latestPublished && options.start) {
+      log("[refresh] ignoring the start option: a month is already published");
+    }
     const runBackup: RunBackup = async () => {
       const backupModule = await import("../backup.js");
       await backupModule.runBackup();

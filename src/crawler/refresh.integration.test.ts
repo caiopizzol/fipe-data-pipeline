@@ -169,3 +169,29 @@ test.each([
   },
   30_000,
 );
+
+test.each([
+  { name: "the latest month by default", start: undefined, codes: [2] },
+  { name: "the requested month", start: { year: 2026, month: 1 }, codes: [1, 2] },
+])(
+  "a new database publishes from $name",
+  async ({ start, codes }) => {
+    postgres.sql("postgres", "UPDATE reference_tables SET published_at = NULL;");
+    postgres.sql(
+      "postgres",
+      `INSERT INTO prices (model_year_id, reference_table_id, fipe_code, price_brl)
+       SELECT id, 2, 'test', 200 FROM model_years;`,
+    );
+
+    expect(await runRefresh({ start, log: vi.fn(), error: vi.fn() })).toBe(0);
+
+    expect(vi.mocked(crawl).mock.calls.map(([options]) => options?.referenceCode)).toEqual(codes);
+    expect(
+      postgres.sql(
+        "postgres",
+        "SELECT code FROM reference_tables WHERE published_at IS NOT NULL ORDER BY code",
+      ),
+    ).toBe(codes.join("\n"));
+  },
+  30_000,
+);
