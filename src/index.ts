@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { z } from "zod";
 import { crawlOptions } from "./crawl-options.js";
 import { runBackup, runRestoreDrill } from "./backup.js";
@@ -105,10 +105,29 @@ program
 program
   .command("refresh")
   .description("Crawl and publish new complete FIPE reference tables")
+  .addOption(
+    new Option(
+      "--from <YYYY-MM>",
+      "First publication only: start at this month instead of the latest",
+    ).conflicts("fullHistory"),
+  )
+  .option("--full-history", "First publication only: start at the oldest month")
   .option("--backup", "Back up newly published references and retry pending backups")
   .action(async (options: unknown) => {
-    const { backup } = z.object({ backup: z.boolean().optional() }).parse(options);
-    const exitCode = await runRefresh({ backup });
+    const { backup, from, fullHistory } = z
+      .object({
+        backup: z.boolean().optional(),
+        fullHistory: z.boolean().optional(),
+        from: z
+          .string()
+          .regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/, "Expected --from YYYY-MM")
+          .optional(),
+      })
+      .parse(options);
+    const start = from
+      ? { year: Number(from.slice(0, 4)), month: Number(from.slice(5)) }
+      : undefined;
+    const exitCode = await runRefresh({ backup, start: fullHistory ? "all" : start });
     if (exitCode !== 0) {
       process.exitCode = exitCode;
     }

@@ -12,7 +12,10 @@ test("Bun loads the example environment and explains crawl filters and backup re
   const crawl = help("crawl");
   expect(crawl).toContain("Without --brand, all brands are eligible");
   expect(crawl).toContain("Clear all checkpoints for each selected reference before filtering");
-  expect(help("refresh")).toContain("retry pending backups");
+  const refresh = help("refresh");
+  expect(refresh).toContain("retry pending backups");
+  expect(refresh).toContain("--from <YYYY-MM>");
+  expect(refresh).toContain("--full-history");
 });
 
 test("Docker reads the example throttle and retry settings as numbers", () => {

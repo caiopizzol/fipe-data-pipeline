@@ -40,15 +40,44 @@ describe("selectTargetReferences", () => {
     expect(selectTargetReferences(officialReferences, { month: 12, year: 2025 })).toEqual([]);
   });
 
-  test("selects every official reference when nothing has been published", () => {
+  const history = [
+    { Codigo: 302, Mes: "fevereiro/2026 " },
+    { Codigo: 1, Mes: "janeiro/2001 " },
+    { Codigo: 301, Mes: "janeiro/2026 " },
+  ];
+
+  test("starts at the latest official month by default on a new database", () => {
+    expect(selectTargetReferences(history).map((ref) => ref.code)).toEqual([302]);
+    expect(selectTargetReferences([])).toEqual([]);
+  });
+
+  test("starts at the requested month inclusively and keeps chronological order", () => {
+    const start = { year: 2026, month: 1 };
+    expect(selectTargetReferences(history, undefined, start).map((ref) => ref.code)).toEqual([
+      301, 302,
+    ]);
+  });
+
+  test("a configured start cannot skip months or republish after the first publication", () => {
+    const latest = { year: 2001, month: 1 };
+    for (const start of [latest, { year: 2026, month: 2 }]) {
+      expect(selectTargetReferences(history, latest, start).map((ref) => ref.code)).toEqual([
+        301, 302,
+      ]);
+    }
+  });
+
+  test("selects every official reference when full history is requested", () => {
     const officialReferences: ReferenceTable[] = [
       { Codigo: 302, Mes: "fevereiro/2026 " },
       { Codigo: 301, Mes: "janeiro/2026 " },
     ];
 
-    expect(selectTargetReferences(officialReferences).map((reference) => reference.code)).toEqual([
-      301, 302,
-    ]);
+    expect(
+      selectTargetReferences(officialReferences, undefined, "all").map(
+        (reference) => reference.code,
+      ),
+    ).toEqual([301, 302]);
   });
 });
 
