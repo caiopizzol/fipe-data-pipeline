@@ -209,6 +209,52 @@ export async function getCrawlBacklog(referenceTableId: number): Promise<CrawlBa
   };
 }
 
+export async function reopenEmptyListings(referenceId: number) {
+  await db.execute(sql`
+    UPDATE reference_brands b SET models_crawled_at = NULL
+    WHERE b.reference_table_id = ${referenceId} AND b.models_crawled_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM reference_models rm JOIN models m ON m.id = rm.model_id
+        WHERE rm.reference_table_id = b.reference_table_id AND m.brand_id = b.brand_id
+      )
+  `);
+  await db.execute(sql`
+    UPDATE reference_models m SET years_crawled_at = NULL
+    WHERE m.reference_table_id = ${referenceId} AND m.years_crawled_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM reference_model_years ry JOIN model_years y ON y.id = ry.model_year_id
+        WHERE ry.reference_table_id = m.reference_table_id AND y.model_id = m.model_id
+      )
+  `);
+}
+
+function missingPriceCondition(referenceId: number) {
+  return and(
+    eq(referenceModelYears.referenceTableId, referenceId),
+    isNotNull(referenceModelYears.priceCrawledAt),
+    sql`NOT EXISTS (
+      SELECT 1 FROM prices p
+      WHERE p.reference_table_id = ${referenceModelYears.referenceTableId}
+        AND p.model_year_id = ${referenceModelYears.modelYearId}
+    )`,
+  );
+}
+
+export async function getMissingPriceCount(referenceId: number) {
+  const [result] = await db
+    .select({ count: count() })
+    .from(referenceModelYears)
+    .where(missingPriceCondition(referenceId));
+  return result?.count ?? 0;
+}
+
+export async function reopenMissingPrices(referenceId: number) {
+  await db
+    .update(referenceModelYears)
+    .set({ priceCrawledAt: null })
+    .where(missingPriceCondition(referenceId));
+}
+
 export async function getReferencePriceCount(referenceTableId: number): Promise<number> {
   const [result] = await db
     .select({ count: count() })
@@ -415,6 +461,8 @@ export async function getUncrawledReferenceModelYears(referenceTableId: number) 
       fuelCode: modelYears.fuelCode,
       modelId: modelYears.modelId,
       modelFipeCode: models.fipeCode,
+      modelName: models.name,
+      brandName: brands.name,
       brandFipeCode: brands.fipeCode,
     })
     .from(referenceModelYears)

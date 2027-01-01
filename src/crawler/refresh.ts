@@ -106,7 +106,8 @@ export function validateRefreshCandidate(input: RefreshValidationInput): Refresh
       ? undefined
       : getMinimumPriceCount(input.previousPublishedPriceCount);
   const priceFloorPassed =
-    minimumPriceCount === undefined ? true : input.priceCount >= minimumPriceCount;
+    input.priceCount > 0 &&
+    (minimumPriceCount === undefined || input.priceCount >= minimumPriceCount);
 
   return {
     valid: backlogTotal === 0 && priceFloorPassed,
@@ -281,6 +282,8 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshE
       log(`[refresh] crawling reference ${target.code} (${target.label})`);
 
       try {
+        const existing = await repo.getReferenceByCode(target.code);
+        if (existing && !existing.publishedAt) await repo.reopenEmptyListings(existing.id);
         await crawl({ referenceCode: target.code, onProgress: log });
       } catch (error) {
         errorLog(`[refresh] crawl failed for reference ${target.code}: ${errorMessage(error)}`);
@@ -293,10 +296,12 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshE
         throw new Error(`reference ${target.code} was not found after crawl`);
       }
 
-      const [backlog, priceCount] = await Promise.all([
+      const [backlog, priceCount, missing] = await Promise.all([
         repo.getCrawlBacklog(reference.id),
         repo.getReferencePriceCount(reference.id),
+        repo.getMissingPriceCount(reference.id),
       ]);
+      log(`[refresh] reference ${target.code}: ${missing} model-year(s) without a price`);
       const decision = validateRefreshCandidate({
         backlog,
         priceCount,
@@ -304,6 +309,7 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshE
       });
 
       if (!decision.valid) {
+        if (!decision.priceFloorPassed && missing > 0) await repo.reopenMissingPrices(reference.id);
         logValidationFailure(
           target,
           backlog,

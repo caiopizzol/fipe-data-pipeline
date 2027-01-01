@@ -212,3 +212,138 @@ test("crawl --classify reports total classification failure after saving prices"
     classify.mockRestore();
   }
 });
+
+test.each(["models", "years"])("retries an empty %s listing on the next crawl", async (phase) => {
+  const processor = await vi.importActual<typeof import("./processor.js")>("./processor.js");
+  const { fipeClient } = await import("../fipe/client.js");
+  const { getCrawlBacklog } = await import("../db/repository.js");
+  const options = { referenceCode: 2, onProgress: vi.fn() };
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const listing =
+    phase === "models"
+      ? vi.spyOn(fipeClient, "getModels").mockResolvedValueOnce({ Modelos: [] })
+      : vi.spyOn(fipeClient, "getYears").mockResolvedValueOnce([]);
+  try {
+    await processor.crawl(options);
+    expect(await getCrawlBacklog(2)).toMatchObject(
+      phase === "models" ? { uncrawledBrands: 1 } : { uncrawledModels: 1 },
+    );
+    expect(stderr).toHaveBeenCalledWith(expect.stringMatching(/Brand.*reference 2.*empty/i));
+    await processor.crawl(options);
+    expect(listing).toHaveBeenCalledTimes(2);
+    expect(
+      postgres.sql("postgres", "SELECT count(*) FROM prices WHERE reference_table_id = 2"),
+    ).toBe("1");
+  } finally {
+    listing.mockRestore();
+    stderr.mockRestore();
+  }
+});
+
+test("a failed price logs its context and stays pending until a definitive no-price reply", async () => {
+  const processor = await vi.importActual<typeof import("./processor.js")>("./processor.js");
+  const { fipeClient } = await import("../fipe/client.js");
+  const { getCrawlBacklog } = await import("../db/repository.js");
+  const options = { referenceCode: 2, onProgress: vi.fn() };
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const price = vi
+    .spyOn(fipeClient, "getPrice")
+    .mockRejectedValueOnce(new Error("bad response"))
+    .mockResolvedValueOnce(null);
+  try {
+    await processor.crawl(options);
+    expect(stderr).toHaveBeenCalledWith(
+      expect.stringMatching(/Brand.*Model.*2020.*fuel 1.*reference 2.*bad response/),
+    );
+    expect((await getCrawlBacklog(2)).uncrawledModelYears).toBe(1);
+    await processor.crawl(options);
+    expect((await getCrawlBacklog(2)).uncrawledModelYears).toBe(0);
+    await processor.crawl(options);
+    expect(price).toHaveBeenCalledTimes(2);
+    expect(
+      postgres.sql("postgres", "SELECT count(*) FROM prices WHERE reference_table_id = 2"),
+    ).toBe("0");
+    const log = vi.fn();
+    expect(await runRefresh({ log, error: vi.fn() })).toBe(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("1 model-year(s) without a price"));
+    expect((await getCrawlBacklog(2)).uncrawledModelYears).toBe(1);
+  } finally {
+    price.mockRestore();
+    stderr.mockRestore();
+  }
+});
+
+test("refresh reopens only childless checkpoints of the unpublished reference", async () => {
+  postgres.sql(
+    "postgres",
+    `
+    INSERT INTO brands (fipe_code, name) VALUES ('empty', 'Empty Brand');
+    INSERT INTO reference_brands (reference_table_id, brand_id, models_crawled_at)
+      VALUES (1, 1, now()), (2, 1, now()), (2, 2, now());
+    INSERT INTO reference_models (reference_table_id, model_id, years_crawled_at)
+      VALUES (1, 1, now()), (2, 1, now());
+    INSERT INTO reference_model_years (reference_table_id, model_year_id, price_crawled_at)
+      SELECT 1, id, now() FROM model_years;
+    INSERT INTO prices (model_year_id, reference_table_id, fipe_code, price_brl)
+      SELECT id, 2, 'test', 200 FROM model_years WHERE id <= 9;
+  `,
+  );
+  const { getCrawlBacklog } = await import("../db/repository.js");
+  expect(await runRefresh({ log: vi.fn(), error: vi.fn() })).toBe(1);
+  expect(await getCrawlBacklog(2)).toEqual({
+    uncrawledBrands: 1,
+    uncrawledModels: 1,
+    uncrawledModelYears: 0,
+  });
+  expect(
+    postgres.sql(
+      "postgres",
+      "SELECT brand_id FROM reference_brands WHERE models_crawled_at IS NULL",
+    ),
+  ).toBe("2");
+  expect(
+    postgres.sql("postgres", "SELECT code FROM reference_tables WHERE published_at IS NOT NULL"),
+  ).toBe("1");
+});
+
+test("a resolved missing price does not block a month at the price floor", async () => {
+  postgres.sql(
+    "postgres",
+    `
+    INSERT INTO reference_model_years (reference_table_id, model_year_id, price_crawled_at)
+      SELECT 2, id, now() FROM model_years;
+    INSERT INTO prices (model_year_id, reference_table_id, fipe_code, price_brl)
+      SELECT id, 2, 'test', 200 FROM model_years WHERE id <= 9;
+  `,
+  );
+  const log = vi.fn();
+  expect(await runRefresh({ log, error: vi.fn() })).toBe(0);
+  expect(log).toHaveBeenCalledWith("[refresh] reference 2: 1 model-year(s) without a price");
+  expect(log).toHaveBeenCalledWith("[refresh] published reference 2");
+});
+
+test("an exhausted FIPE outage stops the price loop and preserves all pending checkpoints", async () => {
+  const processor = await vi.importActual<typeof import("./processor.js")>("./processor.js");
+  const { fipeClient } = await import("../fipe/client.js");
+  const { FipeUnavailableError } = await import("../fipe/errors.js");
+  const { getCrawlBacklog } = await import("../db/repository.js");
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const prices = vi
+    .spyOn(fipeClient, "getPrice")
+    .mockRejectedValue(new FipeUnavailableError("HTTP 403"));
+  try {
+    postgres.sql(
+      "postgres",
+      `INSERT INTO reference_model_years (reference_table_id, model_year_id)
+      SELECT 2, id FROM model_years;`,
+    );
+    await expect(processor.crawl({ referenceCode: 2, onProgress: vi.fn() })).rejects.toThrow(
+      "HTTP 403",
+    );
+    expect(prices).toHaveBeenCalledTimes(1);
+    expect((await getCrawlBacklog(2)).uncrawledModelYears).toBe(11);
+  } finally {
+    prices.mockRestore();
+    stderr.mockRestore();
+  }
+});

@@ -1,6 +1,7 @@
 import cliProgress from "cli-progress";
 import { classifySingleModel } from "../classifier/segment-classifier.js";
 import * as repo from "../db/repository.js";
+import { FipeUnavailableError } from "../fipe/errors.js";
 import { fipeClient } from "../fipe/client.js";
 import { parseYearValue } from "../fipe/schemas.js";
 import { parseReferenceMonth } from "./reference.js";
@@ -66,6 +67,7 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
 
     log("  Phase 1: Crawling brands...");
     const apiBrands = await fipeClient.getBrands(ref.Codigo);
+    if (apiBrands.length === 0) throw new Error(`Empty brand list for reference ${ref.Codigo}`);
     const filteredBrands = options.brandCodes
       ? apiBrands.filter((b) => options.brandCodes?.includes(b.Value))
       : apiBrands;
@@ -83,6 +85,7 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
       for (const brand of uncrawledBrands) {
         try {
           const modelsResponse = await fipeClient.getModels(ref.Codigo, brand.fipeCode);
+          if (modelsResponse.Modelos.length === 0) throw new Error("Empty model list");
           const filteredModels = options.modelCodes
             ? modelsResponse.Modelos.filter((m) => options.modelCodes?.includes(String(m.Value)))
             : modelsResponse.Modelos;
@@ -109,8 +112,9 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
           if (!options.modelCodes) {
             await repo.markReferenceBrandModelsCrawled(brand.id);
           }
-        } catch {
-          log(`    Error crawling models for ${brand.name}`);
+        } catch (error) {
+          writeError(`Error crawling models for ${brand.name} (reference ${ref.Codigo}):`, error);
+          if (error instanceof FipeUnavailableError) throw error;
         }
       }
     } else {
@@ -139,6 +143,7 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
             model.fipeCode,
           );
 
+          if (yearsResponse.length === 0) throw new Error("Empty year list");
           for (const y of yearsResponse) {
             const { year: modelYear, fuelCode } = parseYearValue(y.Value);
             const yearRecord = await repo.upsertModelYear(
@@ -156,6 +161,10 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
             `Error crawling years for ${model.brandName} ${model.name} (model ${model.fipeCode}, reference ${ref.Codigo}):`,
             error,
           );
+          if (error instanceof FipeUnavailableError) {
+            bar.stop();
+            throw error;
+          }
         }
 
         bar.increment();
@@ -179,7 +188,9 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
       bar.start(uncrawledModelYears.length, 0);
 
       let refPrices = 0;
+      let missing = 0;
       for (const my of uncrawledModelYears) {
+        const vehicle = `${my.brandName} ${my.modelName} ${my.year} (fuel ${my.fuelCode}, reference ${ref.Codigo})`;
         try {
           const price = await fipeClient.getPrice({
             referenceCode: ref.Codigo,
@@ -189,23 +200,33 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
             fuelCode: my.fuelCode,
           });
 
-          await repo.upsertPrice(
-            my.modelYearId,
-            refRecord.id,
-            price.CodigoFipe,
-            parsePrice(price.Valor),
-          );
-
+          if (price === null) {
+            log(`    No price for ${vehicle}: nadaencontrado`);
+            missing++;
+          } else {
+            await repo.upsertPrice(
+              my.modelYearId,
+              refRecord.id,
+              price.CodigoFipe,
+              parsePrice(price.Valor),
+            );
+            totalPrices++;
+            refPrices++;
+          }
           await repo.markReferenceModelYearPriceCrawled(my.id);
-          totalPrices++;
-          refPrices++;
-        } catch {}
+        } catch (error) {
+          writeError(`Error fetching price for ${vehicle}:`, error);
+          if (error instanceof FipeUnavailableError) {
+            bar.stop();
+            throw error;
+          }
+        }
 
         bar.increment();
       }
 
       bar.stop();
-      log(`    Fetched ${refPrices} prices`);
+      log(`    Fetched ${refPrices} prices, ${missing} unavailable`);
     } else {
       log("  Phase 4: All prices already crawled");
     }
