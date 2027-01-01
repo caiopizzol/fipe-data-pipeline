@@ -83,6 +83,7 @@ export class FipeClient {
     await this.throttle();
 
     let response: Response;
+    let text = "";
     try {
       response = await fetch(`${BASE_URL}/${endpoint}`, {
         method: "POST",
@@ -92,6 +93,7 @@ export class FipeClient {
         body: JSON.stringify(body),
         ...(env.FIPE_PROXY ? { proxy: env.FIPE_PROXY } : {}),
       });
+      if (response.ok) text = await response.text();
     } catch (error) {
       if (retries > 0) {
         const waitTime = this.calculateBackoff(attempt);
@@ -109,9 +111,10 @@ export class FipeClient {
       if (limited) this.increaseThrottle();
       if (retries > 0) {
         const backoff = this.calculateBackoff(attempt, limited);
-        const waitTime = limited
-          ? retryAfterMs(response.headers.get("Retry-After"), backoff)
-          : backoff;
+        const waitTime =
+          limited || response.status === 503
+            ? retryAfterMs(response.headers.get("Retry-After"), backoff)
+            : backoff;
         writeOutput(
           `HTTP ${response.status}, waiting ${waitTime}ms before retry (${retries} retries left)`,
         );
@@ -123,12 +126,14 @@ export class FipeClient {
       throw new Error(reason);
     }
 
-    const data: unknown = await response.json();
+    const data: unknown = JSON.parse(text);
 
     const errorResult = fipeErrorSchema.safeParse(data);
     if (errorResult.success) {
-      if (endpoint === PRICE_ENDPOINT && errorResult.data.erro === "nadaencontrado")
+      if (endpoint === PRICE_ENDPOINT && errorResult.data.erro === "nadaencontrado") {
+        this.recordSuccess();
         return NO_PRICE;
+      }
       throw new Error(`FIPE error: ${errorResult.data.erro}`);
     }
 

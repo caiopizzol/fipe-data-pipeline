@@ -1,8 +1,16 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
+import { env } from "../config.js";
+import { writeOutput } from "../output.js";
 import { FipeClient } from "./client.js";
 
 vi.mock("../config.js", () => ({
-  env: { RATE_LIMIT_MS: 0, MAX_RETRIES: 1, MAX_THROTTLE_MS: 5000 },
+  env: {
+    get RATE_LIMIT_MS() {
+      return 0;
+    },
+    MAX_RETRIES: 1,
+    MAX_THROTTLE_MS: 5000,
+  },
 }));
 vi.mock("../output.js", () => ({ writeOutput: vi.fn() }));
 
@@ -10,6 +18,7 @@ const params = { referenceCode: 2, brandCode: "59", modelCode: "5940", year: "20
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -58,4 +67,50 @@ test.each([403, 429, 0])("signals a crawl stop after exhausting retries for %i",
   await vi.runAllTimersAsync();
   await rejection;
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test("a 503 waits for Retry-After", async () => {
+  vi.useFakeTimers();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503, headers: { "Retry-After": "60" } }))
+    .mockResolvedValueOnce(Response.json([]));
+  vi.stubGlobal("fetch", fetch);
+  const result = new FipeClient().getReferenceTables();
+  await vi.advanceTimersByTimeAsync(59_999);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(result).resolves.toEqual([]);
+});
+
+test("a dropped response body is retried and then signals a crawl stop", async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockImplementation(async () => {
+    const body = new ReadableStream({
+      start: (controller) => controller.error(new Error("connection lost")),
+    });
+    return new Response(body);
+  });
+  vi.stubGlobal("fetch", fetch);
+  const rejection = expect(new FipeClient().getPrice(params)).rejects.toThrow("FIPE unavailable");
+  await vi.runAllTimersAsync();
+  await rejection;
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test("missing prices count toward throttle recovery", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(env, "RATE_LIMIT_MS", "get").mockReturnValue(100);
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockImplementation(async () => Response.json({ codigo: "0", erro: "nadaencontrado" }));
+  vi.stubGlobal("fetch", fetch);
+  const client = new FipeClient();
+  for (let i = 0; i < 10; i++) {
+    const price = client.getPrice(params);
+    await vi.runAllTimersAsync();
+    await expect(price).resolves.toBeNull();
+  }
+  expect(writeOutput).toHaveBeenCalledWith("Throttle recovery: decreasing from 200ms to 150ms");
 });
