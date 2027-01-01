@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
 import { env } from "../config.js";
 import { SEGMENTS, type Segment } from "../db/schema.js";
 import { writeError } from "../output.js";
@@ -9,7 +10,7 @@ Available segments (use EXACTLY these values):
 ${SEGMENTS.map((s) => `- ${s}`).join("\n")}
 
 Rules:
-- Respond with ONLY the segment name, nothing else
+- Return exactly one label per input vehicle with its original numeric id
 - If uncertain, make your best guess based on the model name
 - "Perua" is the Brazilian term for station wagon
 - "Caminhão Leve" is for light commercial trucks/vans with cargo bed
@@ -26,6 +27,44 @@ type ClassificationResult = {
   segment: Segment | null;
 };
 
+const labelsSchema = z.strictObject({
+  labels: z.array(z.strictObject({ id: z.number(), segment: z.enum(SEGMENTS) })),
+});
+
+const output = {
+  output_config: {
+    effort: "low",
+    format: {
+      type: "json_schema",
+      schema: z.toJSONSchema(labelsSchema, { target: "openapi-3.0" }),
+    },
+  },
+};
+
+async function classifyBatch(client: Anthropic, batch: ModelInput[]) {
+  const response = await client.messages.create({
+    model: "claude-sonnet-5-6",
+    max_tokens: 16000,
+    system: SYSTEM_PROMPT,
+    messages: [{ role: "user", content: JSON.stringify(batch) }],
+    ...output,
+  });
+  const content = response.content.findLast((block) => block.type === "text");
+  if (!content || response.stop_reason !== "end_turn") {
+    throw new Error(`Unexpected response type (stop reason: ${response.stop_reason})`);
+  }
+  const { labels } = labelsSchema.parse(JSON.parse(content.text));
+  const byId = new Map(labels.map(({ id, segment }) => [id, segment]));
+  if (labels.length !== batch.length || byId.size !== batch.length) {
+    throw new Error("Expected one label per model ID");
+  }
+  return batch.map(({ id }) => {
+    const segment = byId.get(id);
+    if (!segment) throw new Error(`Missing label for model ID ${id}`);
+    return { id, segment };
+  });
+}
+
 export async function classifyModels(models: ModelInput[]): Promise<ClassificationResult[]> {
   if (!env.ANTHROPIC_API_KEY) {
     writeError("ANTHROPIC_API_KEY not set, skipping classification");
@@ -40,46 +79,8 @@ export async function classifyModels(models: ModelInput[]): Promise<Classificati
   for (let i = 0; i < models.length; i += BATCH_SIZE) {
     const batch = models.slice(i, i + BATCH_SIZE);
 
-    const prompt = batch
-      .map((m, idx) => `${idx + 1}. Brand: ${m.brandName}, Model: ${m.modelName}`)
-      .join("\n");
-
     try {
-      const response = await client.messages.create({
-        model: "claude-sonnet-4-5",
-        max_tokens: 1024,
-        system: SYSTEM_PROMPT,
-        messages: [
-          {
-            role: "user",
-            content: `Classify each vehicle. Respond with one segment per line, numbered to match:\n\n${prompt}`,
-          },
-        ],
-      });
-
-      const content = response.content[0];
-      if (content?.type !== "text") {
-        throw new Error("Unexpected response type");
-      }
-
-      const lines = content.text.trim().split("\n");
-
-      for (const [j, model] of batch.entries()) {
-        const line = lines[j] || "";
-        const segmentMatch = line.replace(/^\d+\.\s*/, "").trim();
-        const segment = SEGMENTS.find((s) => s.toLowerCase() === segmentMatch.toLowerCase());
-
-        results.push({
-          id: model.id,
-          segment: segment || null,
-        });
-
-        if (!segment) {
-          writeError(
-            `Could not parse segment for ${model.brandName} ${model.modelName}: "${segmentMatch}"`,
-          );
-        }
-      }
+      results.push(...(await classifyBatch(client, batch)));
 
       if (i + BATCH_SIZE < models.length) {
         await new Promise((r) => setTimeout(r, 500));
@@ -98,6 +99,7 @@ export async function classifyModels(models: ModelInput[]): Promise<Classificati
 export async function classifySingleModel(
   brandName: string,
   modelName: string,
+  id = 0,
 ): Promise<Segment | null> {
   if (!env.ANTHROPIC_API_KEY) {
     writeError("ANTHROPIC_API_KEY not set, skipping classification");
@@ -107,31 +109,8 @@ export async function classifySingleModel(
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 
   try {
-    const response = await client.messages.create({
-      model: "claude-sonnet-4-5",
-      max_tokens: 50,
-      system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: `Classify: Brand: ${brandName}, Model: ${modelName}`,
-        },
-      ],
-    });
-
-    const content = response.content[0];
-    if (content?.type !== "text") {
-      throw new Error("Unexpected response type");
-    }
-
-    const segmentText = content.text.trim();
-    const segment = SEGMENTS.find((s) => s.toLowerCase() === segmentText.toLowerCase());
-
-    if (!segment) {
-      writeError(`Could not parse segment for ${brandName} ${modelName}: "${segmentText}"`);
-    }
-
-    return segment || null;
+    const [result] = await classifyBatch(client, [{ id, brandName, modelName }]);
+    return result?.segment ?? null;
   } catch (error) {
     writeError(`Error classifying ${brandName} ${modelName}:`, error);
     return null;

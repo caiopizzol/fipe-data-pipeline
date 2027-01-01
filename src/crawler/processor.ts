@@ -49,6 +49,8 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
   log(`Found ${refs.length} reference tables to process`);
 
   let totalPrices = 0;
+  let classificationAttempts = 0;
+  let classified = 0;
   const startTime = Date.now();
 
   for (const ref of refs) {
@@ -94,9 +96,11 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
             await repo.upsertReferenceModel(refRecord.id, modelRecord.id);
 
             if (isNew && options.classify) {
-              const segment = await classifySingleModel(brand.name, m.Label);
+              classificationAttempts++;
+              const segment = await classifySingleModel(brand.name, m.Label, modelRecord.id);
               if (segment) {
                 await repo.updateModelSegment(modelRecord.id, segment, "ai");
+                classified++;
                 log(`      Classified ${m.Label} as ${segment}`);
               }
             }
@@ -227,6 +231,10 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
   if (totalPrices > 0) {
     log("\nRefreshing latest prices view...");
     await repo.refreshLatestPrices();
+  }
+
+  if (classificationAttempts > 0 && classified === 0) {
+    throw new Error("All classifications failed. Retry with bun run classify.");
   }
 
   const duration = Math.round((Date.now() - startTime) / 1000);
