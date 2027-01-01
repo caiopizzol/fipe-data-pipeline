@@ -58,6 +58,12 @@ describe("selectTargetReferences", () => {
     ]);
   });
 
+  test("rejects a start month that FIPE has not published", () => {
+    expect(() => selectTargetReferences(history, undefined, { year: 2026, month: 3 })).toThrow(
+      "FIPE has no reference from 2026-03 onward",
+    );
+  });
+
   test("a configured start cannot skip months or republish after the first publication", () => {
     const latest = { year: 2001, month: 1 };
     for (const start of [latest, { year: 2026, month: 2 }]) {

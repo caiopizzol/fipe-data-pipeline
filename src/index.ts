@@ -9,6 +9,7 @@ import { runRefresh } from "./crawler/refresh.js";
 import { closeConnection } from "./db/connection.js";
 import { getModelsWithoutSegment, updateModelSegment } from "./db/repository.js";
 import { writeOutput, writeError } from "./output.js";
+import { refreshOptions } from "./refresh-options.js";
 
 const program = new Command();
 
@@ -114,20 +115,7 @@ program
   .option("--full-history", "First publication only: start at the oldest month")
   .option("--backup", "Back up newly published references and retry pending backups")
   .action(async (options: unknown) => {
-    const { backup, from, fullHistory } = z
-      .object({
-        backup: z.boolean().optional(),
-        fullHistory: z.boolean().optional(),
-        from: z
-          .string()
-          .regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/, "Expected --from YYYY-MM")
-          .optional(),
-      })
-      .parse(options);
-    const start = from
-      ? { year: Number(from.slice(0, 4)), month: Number(from.slice(5)) }
-      : undefined;
-    const exitCode = await runRefresh({ backup, start: fullHistory ? "all" : start });
+    const exitCode = await runRefresh(refreshOptions.parse(options));
     if (exitCode !== 0) {
       process.exitCode = exitCode;
     }

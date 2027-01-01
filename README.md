@@ -76,8 +76,9 @@ de aplicar os filtros de marca e modelo. A limpeza preserva os preços, mas a co
 O `crawl` só salva preços. O site lê a view `latest_prices`, que inclui apenas meses publicados.
 Sem meses publicados, `bun src/index.ts refresh` começa pelo mês mais recente da FIPE.
 Para começar em janeiro de 2026, use `bun src/index.ts refresh --from 2026-01`. Para coletar
-todo o histórico desde 2001, use `--full-history`. Escolha antes de publicar o primeiro mês.
-Depois disso, o comando sempre continua a partir do último mês publicado, sem voltar nem pular meses.
+todo o histórico desde 2001, use `--full-history`. Se a execução falhar antes da primeira
+publicação, repita a mesma opção. Depois da primeira, o comando sempre continua a partir do
+último mês publicado, sem voltar nem pular meses.
 
 O `refresh` processa os meses em ordem. Para publicar, exige que não haja checkpoints pendentes
 e que o total de preços alcance 90% do mês publicado anterior. O primeiro mês não tem esse mínimo.
