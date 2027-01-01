@@ -160,6 +160,7 @@ test.each([
     expect(crawl).toHaveBeenCalledExactlyOnceWith({
       referenceCode: 2,
       onProgress: progressHandler,
+      emptyListings: new Set(),
     });
     if (published) {
       expect(error).not.toHaveBeenCalled();
@@ -403,3 +404,54 @@ test.each([false, true])(
     }
   },
 );
+
+test("refresh defers an empty year listing first seen while rechecking a brand", async () => {
+  const processor = await vi.importActual<typeof import("./processor.js")>("./processor.js");
+  const { fipeClient } = await import("../fipe/client.js");
+  const models = vi
+    .spyOn(fipeClient, "getModels")
+    .mockResolvedValueOnce({ Modelos: [] })
+    .mockResolvedValue({
+      Modelos: [
+        { Value: 5940, Label: "Late" },
+        { Value: 5941, Label: "Listed" },
+      ],
+    });
+  const requests: string[] = [];
+  const years = vi.spyOn(fipeClient, "getYears").mockImplementation(async (_ref, _brand, code) => {
+    const empty = code === "5940" && !requests.includes("price 5941");
+    requests.push(`years ${code}`);
+    return empty ? [] : [{ Value: "2020-1", Label: "Gasolina" }];
+  });
+  const getPrice = fipeClient.getPrice.bind(fipeClient);
+  const prices = vi.spyOn(fipeClient, "getPrice").mockImplementation(async (params) => {
+    requests.push(`price ${params.modelCode}`);
+    return getPrice(params);
+  });
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    postgres.sql(
+      "postgres",
+      `INSERT INTO prices (model_year_id, reference_table_id, fipe_code, price_brl)
+       SELECT id, 2, 'test', 200 FROM model_years WHERE id <= 9;`,
+    );
+    vi.mocked(crawl)
+      .mockImplementationOnce(processor.crawl)
+      .mockImplementationOnce(processor.crawl)
+      .mockImplementationOnce(processor.crawl);
+    expect(await runRefresh({ log: vi.fn(), error: vi.fn() })).toBe(0);
+    expect(requests).toEqual([
+      "years 5940",
+      "years 5941",
+      "price 5941",
+      "years 5940",
+      "price 5940",
+    ]);
+  } finally {
+    vi.mocked(crawl).mockReset();
+    stderr.mockRestore();
+    prices.mockRestore();
+    years.mockRestore();
+    models.mockRestore();
+  }
+});

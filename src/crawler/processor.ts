@@ -21,7 +21,7 @@ interface CrawlOptions {
   modelCodes?: string[];
   classify?: boolean;
   force?: boolean;
-  confirmEmptyListings?: boolean;
+  emptyListings?: Set<string>;
   onProgress?: (message: string) => void;
 }
 
@@ -31,7 +31,10 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
   async function readListing<T>(fetchList: () => Promise<T[]>, description: string): Promise<T[]> {
     const items = await fetchList();
     if (items.length > 0) return items;
-    if (!options.confirmEmptyListings) throw new Error(`Empty listing: ${description}`);
+    if (!options.emptyListings?.has(description)) {
+      options.emptyListings?.add(description);
+      throw new Error(`Empty listing: ${description}`);
+    }
     log(`    Empty listing for ${description}, retrying once`);
     const confirmed = await fetchList();
     if (confirmed.length === 0) log(`    Confirmed empty listing for ${description}`);
@@ -97,7 +100,7 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
         try {
           const models = await readListing(
             async () => (await fipeClient.getModels(ref.Codigo, brand.fipeCode)).Modelos,
-            `models of ${brand.name} (reference ${ref.Codigo})`,
+            `models of ${brand.name} (brand ${brand.fipeCode}, reference ${ref.Codigo})`,
           );
           const filteredModels = options.modelCodes
             ? models.filter((m) => options.modelCodes?.includes(String(m.Value)))
@@ -152,7 +155,7 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
         try {
           const yearsResponse = await readListing(
             () => fipeClient.getYears(ref.Codigo, model.brandFipeCode, model.fipeCode),
-            `years of ${model.brandName} ${model.name} (reference ${ref.Codigo})`,
+            `years of ${model.brandName} ${model.name} (model ${model.fipeCode}, reference ${ref.Codigo})`,
           );
           for (const y of yearsResponse) {
             const { year: modelYear, fuelCode } = parseYearValue(y.Value);
