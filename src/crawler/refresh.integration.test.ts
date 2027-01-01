@@ -195,3 +195,20 @@ test.each([
   },
   30_000,
 );
+
+test("crawl --classify reports total classification failure after saving prices", async () => {
+  const processor = await vi.importActual<typeof import("./processor.js")>("./processor.js");
+  const classifier = await import("../classifier/segment-classifier.js");
+  const classify = vi.spyOn(classifier, "classifySingleModel").mockResolvedValue(null);
+  try {
+    await expect(
+      processor.crawl({ referenceCode: 2, classify: true, onProgress: vi.fn() }),
+    ).rejects.toThrow("All classifications failed");
+    expect(classify).toHaveBeenCalledWith("Brand", "Model", 2);
+    expect(
+      postgres.sql("postgres", "SELECT count(*) FROM prices WHERE reference_table_id = 2"),
+    ).toBe("1");
+  } finally {
+    classify.mockRestore();
+  }
+});

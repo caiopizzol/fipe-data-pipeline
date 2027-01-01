@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { TestPostgres } from "./test/postgres.js";
@@ -77,6 +77,15 @@ test("classification preview limits output and leaves every label intact", async
     expect(output.match(/Example Pending \d+/g)).toHaveLength(20);
     expect(output).toContain("and 2 more");
     expect(output).not.toContain("Labeled");
+    expect(sql(labels)).toBe(before);
+
+    const failed = spawnSync("bun", ["--no-env-file", "src/index.ts", "classify"], {
+      env,
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toContain("Classified: 0, Failed: 22");
     expect(sql(labels)).toBe(before);
   } finally {
     postgres.stop();

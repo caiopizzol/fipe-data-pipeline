@@ -97,6 +97,7 @@ program
       }
 
       writeOutput(`\nDone! Classified: ${classified}, Failed: ${failed}`);
+      if (classified === 0 && failed > 0) markCommandFailed();
     } catch (err) {
       writeError("Classification failed:", err);
       markCommandFailed();
