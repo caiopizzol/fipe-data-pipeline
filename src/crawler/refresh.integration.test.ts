@@ -160,7 +160,6 @@ test.each([
     expect(crawl).toHaveBeenCalledExactlyOnceWith({
       referenceCode: 2,
       onProgress: progressHandler,
-      confirmEmptyListings: true,
     });
     if (published) {
       expect(error).not.toHaveBeenCalled();
@@ -350,28 +349,57 @@ test("an exhausted FIPE outage stops the price loop and preserves all pending ch
 });
 
 test.each([false, true])(
-  "refresh verifies an empty listing once before publishing (still empty: %s)",
+  "refresh rechecks an empty listing after the price phase (still empty: %s)",
   async (stillEmpty) => {
     const processor = await vi.importActual<typeof import("./processor.js")>("./processor.js");
     const { fipeClient } = await import("../fipe/client.js");
-    const listing = vi.spyOn(fipeClient, "getYears").mockResolvedValueOnce([]);
-    if (stillEmpty) listing.mockResolvedValueOnce([]);
+    const models = vi.spyOn(fipeClient, "getModels").mockResolvedValue({
+      Modelos: [
+        { Value: 5940, Label: "Empty" },
+        { Value: 5941, Label: "Listed" },
+      ],
+    });
+    const requests: string[] = [];
+    const years = vi
+      .spyOn(fipeClient, "getYears")
+      .mockImplementation(async (_ref, _brand, code) => {
+        const empty = code === "5940" && (stillEmpty || !requests.includes("price 5941"));
+        requests.push(`years ${code}`);
+        return empty ? [] : [{ Value: "2020-1", Label: "Gasolina" }];
+      });
+    const getPrice = fipeClient.getPrice.bind(fipeClient);
+    const prices = vi.spyOn(fipeClient, "getPrice").mockImplementation(async (params) => {
+      requests.push(`price ${params.modelCode}`);
+      return getPrice(params);
+    });
     const log = vi.fn();
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
       postgres.sql(
         "postgres",
         `INSERT INTO prices (model_year_id, reference_table_id, fipe_code, price_brl)
       SELECT id, 2, 'test', 200 FROM model_years WHERE id <= 9;`,
       );
-      vi.mocked(crawl).mockImplementationOnce(processor.crawl);
+      vi.mocked(crawl)
+        .mockImplementationOnce(processor.crawl)
+        .mockImplementationOnce(processor.crawl);
       expect(await runRefresh({ log, error: vi.fn() })).toBe(0);
-      expect(listing).toHaveBeenCalledTimes(2);
+      expect(requests).toEqual([
+        "years 5940",
+        "years 5941",
+        "price 5941",
+        "years 5940",
+        stillEmpty ? "years 5940" : "price 5940",
+      ]);
       expect(
         postgres.sql("postgres", "SELECT count(*) FROM prices WHERE reference_table_id = 2"),
-      ).toBe(stillEmpty ? "9" : "10");
+      ).toBe(stillEmpty ? "10" : "11");
       expect(log).toHaveBeenCalledWith("[refresh] published reference 2");
     } finally {
-      listing.mockRestore();
+      stderr.mockRestore();
+      prices.mockRestore();
+      years.mockRestore();
+      models.mockRestore();
     }
   },
 );

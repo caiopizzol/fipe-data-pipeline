@@ -284,7 +284,13 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshE
       try {
         const existing = await repo.getReferenceByCode(target.code);
         if (existing && !existing.publishedAt) await repo.reopenEmptyListings(existing.id);
-        await crawl({ referenceCode: target.code, onProgress: log, confirmEmptyListings: true });
+        await crawl({ referenceCode: target.code, onProgress: log });
+        const crawled = await repo.getReferenceByCode(target.code);
+        const pending = crawled && (await repo.getCrawlBacklog(crawled.id));
+        if (pending && pending.uncrawledBrands + pending.uncrawledModels > 0) {
+          log(`[refresh] rechecking pending listings for reference ${target.code}`);
+          await crawl({ referenceCode: target.code, onProgress: log, confirmEmptyListings: true });
+        }
       } catch (error) {
         errorLog(`[refresh] crawl failed for reference ${target.code}: ${errorMessage(error)}`);
         exitCode = 1;

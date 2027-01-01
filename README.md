@@ -80,9 +80,9 @@ Sem meses publicados, `bun src/index.ts refresh` começa pelo mês mais recente 
 mês que falhou. Depois de publicar, ele continua do último mês publicado, sem voltar nem pular meses.
 
 A publicação exige pelo menos um preço, 90% da contagem anterior e nenhum checkpoint pendente.
-O `refresh` confirma listas vazias de modelos ou anos com uma segunda consulta. Para preços,
-`nadaencontrado` fecha o checkpoint sem gravar preço. O `refresh` informa quantos ficaram sem preço
-e reabre esses casos abaixo do mínimo. Esgotadas as tentativas em erros de rede, 403 ou 429, a coleta para.
+O `refresh` só aceita listas vazias de modelos ou anos após consultá-las de novo no fim da coleta.
+Em preços, `nadaencontrado` fecha o checkpoint sem gravar preço. O `refresh` informa o total e reabre
+esses casos abaixo do mínimo. Esgotadas as tentativas em erros de rede, 403 ou 429, a coleta para.
 
 Falhas na coleta ou validação retornam código 1 e deixam o mês sem publicação. A próxima execução
 retoma o trabalho, inclusive atualizações pendentes da view. Se outro `refresh` estiver ativo,
