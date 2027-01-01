@@ -160,6 +160,7 @@ test.each([
     expect(crawl).toHaveBeenCalledExactlyOnceWith({
       referenceCode: 2,
       onProgress: progressHandler,
+      confirmEmptyListings: true,
     });
     if (published) {
       expect(error).not.toHaveBeenCalled();
@@ -347,3 +348,30 @@ test("an exhausted FIPE outage stops the price loop and preserves all pending ch
     stderr.mockRestore();
   }
 });
+
+test.each([false, true])(
+  "refresh verifies an empty listing once before publishing (still empty: %s)",
+  async (stillEmpty) => {
+    const processor = await vi.importActual<typeof import("./processor.js")>("./processor.js");
+    const { fipeClient } = await import("../fipe/client.js");
+    const listing = vi.spyOn(fipeClient, "getYears").mockResolvedValueOnce([]);
+    if (stillEmpty) listing.mockResolvedValueOnce([]);
+    const log = vi.fn();
+    try {
+      postgres.sql(
+        "postgres",
+        `INSERT INTO prices (model_year_id, reference_table_id, fipe_code, price_brl)
+      SELECT id, 2, 'test', 200 FROM model_years WHERE id <= 9;`,
+      );
+      vi.mocked(crawl).mockImplementationOnce(processor.crawl);
+      expect(await runRefresh({ log, error: vi.fn() })).toBe(0);
+      expect(listing).toHaveBeenCalledTimes(2);
+      expect(
+        postgres.sql("postgres", "SELECT count(*) FROM prices WHERE reference_table_id = 2"),
+      ).toBe(stillEmpty ? "9" : "10");
+      expect(log).toHaveBeenCalledWith("[refresh] published reference 2");
+    } finally {
+      listing.mockRestore();
+    }
+  },
+);

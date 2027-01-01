@@ -21,11 +21,22 @@ interface CrawlOptions {
   modelCodes?: string[];
   classify?: boolean;
   force?: boolean;
+  confirmEmptyListings?: boolean;
   onProgress?: (message: string) => void;
 }
 
 export async function crawl(options: CrawlOptions = {}): Promise<void> {
   const log = options.onProgress ?? writeOutput;
+
+  async function readListing<T>(fetchList: () => Promise<T[]>, description: string): Promise<T[]> {
+    const items = await fetchList();
+    if (items.length > 0) return items;
+    if (!options.confirmEmptyListings) throw new Error(`Empty listing: ${description}`);
+    log(`    Empty listing for ${description}, retrying once`);
+    const confirmed = await fetchList();
+    if (confirmed.length === 0) log(`    Confirmed empty listing for ${description}`);
+    return confirmed;
+  }
 
   log("Fetching reference tables...");
   const allRefs = await fipeClient.getReferenceTables();
@@ -84,11 +95,13 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
 
       for (const brand of uncrawledBrands) {
         try {
-          const modelsResponse = await fipeClient.getModels(ref.Codigo, brand.fipeCode);
-          if (modelsResponse.Modelos.length === 0) throw new Error("Empty model list");
+          const models = await readListing(
+            async () => (await fipeClient.getModels(ref.Codigo, brand.fipeCode)).Modelos,
+            `models of ${brand.name} (reference ${ref.Codigo})`,
+          );
           const filteredModels = options.modelCodes
-            ? modelsResponse.Modelos.filter((m) => options.modelCodes?.includes(String(m.Value)))
-            : modelsResponse.Modelos;
+            ? models.filter((m) => options.modelCodes?.includes(String(m.Value)))
+            : models;
 
           for (const m of filteredModels) {
             const { model: modelRecord, isNew } = await repo.upsertModel(
@@ -137,13 +150,10 @@ export async function crawl(options: CrawlOptions = {}): Promise<void> {
         bar.update({ model: model.name.slice(0, 30) });
 
         try {
-          const yearsResponse = await fipeClient.getYears(
-            ref.Codigo,
-            model.brandFipeCode,
-            model.fipeCode,
+          const yearsResponse = await readListing(
+            () => fipeClient.getYears(ref.Codigo, model.brandFipeCode, model.fipeCode),
+            `years of ${model.brandName} ${model.name} (reference ${ref.Codigo})`,
           );
-
-          if (yearsResponse.length === 0) throw new Error("Empty year list");
           for (const y of yearsResponse) {
             const { year: modelYear, fuelCode } = parseYearValue(y.Value);
             const yearRecord = await repo.upsertModelYear(

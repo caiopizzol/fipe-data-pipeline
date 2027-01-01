@@ -284,7 +284,7 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshE
       try {
         const existing = await repo.getReferenceByCode(target.code);
         if (existing && !existing.publishedAt) await repo.reopenEmptyListings(existing.id);
-        await crawl({ referenceCode: target.code, onProgress: log });
+        await crawl({ referenceCode: target.code, onProgress: log, confirmEmptyListings: true });
       } catch (error) {
         errorLog(`[refresh] crawl failed for reference ${target.code}: ${errorMessage(error)}`);
         exitCode = 1;
