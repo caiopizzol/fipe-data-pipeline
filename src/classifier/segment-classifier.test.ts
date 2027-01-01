@@ -72,3 +72,20 @@ test.each([
     stderr.mockRestore();
   }
 });
+
+test.each(["max_tokens", "refusal", "schema_enforcement_failed"])(
+  "discards a parseable reply that stopped with %s",
+  async (stopReason) => {
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      create.mockResolvedValueOnce({
+        stop_reason: stopReason,
+        content: [{ type: "text", text: JSON.stringify({ labels: [compass, uno] }) }],
+      });
+      expect(await classifyModels(cars)).toEqual(cars.map(({ id }) => ({ id, segment: null })));
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining(stopReason));
+    } finally {
+      stderr.mockRestore();
+    }
+  },
+);

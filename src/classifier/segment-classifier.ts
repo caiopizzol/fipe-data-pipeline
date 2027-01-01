@@ -44,15 +44,14 @@ const output = {
 async function classifyBatch(client: Anthropic, batch: ModelInput[]) {
   const response = await client.messages.create({
     model: "claude-sonnet-5-6",
-    max_tokens: 2048,
+    max_tokens: 16000,
     system: SYSTEM_PROMPT,
     messages: [{ role: "user", content: JSON.stringify(batch) }],
     ...output,
   });
-  const blocks = response.content.filter((block) => block.type === "text");
-  const content = blocks[0];
-  if (!content || blocks.length !== 1 || response.stop_reason !== "end_turn") {
-    throw new Error("Unexpected response type");
+  const content = response.content.findLast((block) => block.type === "text");
+  if (!content || response.stop_reason !== "end_turn") {
+    throw new Error(`Unexpected response type (stop reason: ${response.stop_reason})`);
   }
   const { labels } = labelsSchema.parse(JSON.parse(content.text));
   const byId = new Map(labels.map(({ id, segment }) => [id, segment]));
