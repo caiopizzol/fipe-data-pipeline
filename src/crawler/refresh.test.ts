@@ -122,10 +122,16 @@ describe("validateRefreshCandidate", () => {
     expect(decision.backlogTotal).toBe(1);
   });
 
-  test("skips the price floor when there is no previous published reference", () => {
+  test("rejects an empty first publication even with zero backlog", () => {
+    const decision = validateRefreshCandidate({ backlog: emptyBacklog, priceCount: 0 });
+    expect(decision.valid).toBe(false);
+    expect(decision.priceFloorPassed).toBe(false);
+  });
+
+  test("skips the relative price floor when there is no previous published reference", () => {
     const decision = validateRefreshCandidate({
       backlog: emptyBacklog,
-      priceCount: 0,
+      priceCount: 1,
     });
 
     expect(decision.valid).toBe(true);

@@ -1,3 +1,4 @@
+import { FipeUnavailableError } from "./errors.js";
 import { env } from "../config.js";
 import {
   brandsSchema,
@@ -12,6 +13,18 @@ import { writeOutput } from "../output.js";
 
 const BASE_URL = "https://veiculos.fipe.org.br/api/veiculos";
 const VEHICLE_TYPE_CAR = 1;
+const PRICE_ENDPOINT = "ConsultarValorComTodosParametros";
+const NO_PRICE = Symbol("no price");
+
+function retryAfterMs(value: string | null, fallback: number): number {
+  if (!value) return fallback;
+  const delay = /^\d+$/.test(value)
+    ? Number(value) * 1000
+    : value.endsWith(" GMT")
+      ? Math.max(0, Date.parse(value) - Date.now())
+      : NaN;
+  return Number.isSafeInteger(delay) && delay <= 2_147_483_647 ? delay : fallback;
+}
 
 async function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -70,6 +83,7 @@ export class FipeClient {
     await this.throttle();
 
     let response: Response;
+    let text = "";
     try {
       response = await fetch(`${BASE_URL}/${endpoint}`, {
         method: "POST",
@@ -79,6 +93,7 @@ export class FipeClient {
         body: JSON.stringify(body),
         ...(env.FIPE_PROXY ? { proxy: env.FIPE_PROXY } : {}),
       });
+      if (response.ok) text = await response.text();
     } catch (error) {
       if (retries > 0) {
         const waitTime = this.calculateBackoff(attempt);
@@ -88,41 +103,37 @@ export class FipeClient {
         await sleep(waitTime);
         return this.request(endpoint, body, retries - 1, attempt + 1);
       }
-      throw error;
+      throw new FipeUnavailableError(error instanceof Error ? error.message : String(error));
     }
 
     if (!response.ok) {
-      if (response.status === 429) {
-        this.increaseThrottle();
-
-        const retryAfter = response.headers.get("Retry-After");
-        const waitTime = retryAfter
-          ? Number.parseInt(retryAfter, 10) * 1000
-          : this.calculateBackoff(attempt, true);
-
-        if (retries > 0) {
-          writeOutput(`429 received, waiting ${waitTime}ms before retry (${retries} retries left)`);
-          await sleep(waitTime);
-          return this.request(endpoint, body, retries - 1, attempt + 1);
-        }
-
-        writeOutput(`429 exhausted retries, cooling down for ${waitTime}ms before failing`);
-        await sleep(waitTime);
-      } else if (retries > 0) {
-        const waitTime = this.calculateBackoff(attempt);
+      const limited = response.status === 429;
+      if (limited) this.increaseThrottle();
+      if (retries > 0) {
+        const backoff = this.calculateBackoff(attempt, limited);
+        const waitTime =
+          limited || response.status === 503
+            ? retryAfterMs(response.headers.get("Retry-After"), backoff)
+            : backoff;
         writeOutput(
           `HTTP ${response.status}, waiting ${waitTime}ms before retry (${retries} retries left)`,
         );
         await sleep(waitTime);
         return this.request(endpoint, body, retries - 1, attempt + 1);
       }
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      const reason = `HTTP ${response.status}: ${response.statusText}`;
+      if (limited || response.status === 403) throw new FipeUnavailableError(reason);
+      throw new Error(reason);
     }
 
-    const data: unknown = await response.json();
+    const data: unknown = JSON.parse(text);
 
     const errorResult = fipeErrorSchema.safeParse(data);
     if (errorResult.success) {
+      if (endpoint === PRICE_ENDPOINT && errorResult.data.erro === "nadaencontrado") {
+        this.recordSuccess();
+        return NO_PRICE;
+      }
       throw new Error(`FIPE error: ${errorResult.data.erro}`);
     }
 
@@ -162,8 +173,8 @@ export class FipeClient {
     return yearsSchema.parse(data);
   }
 
-  async getPrice(params: PriceParams): Promise<Price> {
-    const data = await this.request("ConsultarValorComTodosParametros", {
+  async getPrice(params: PriceParams): Promise<Price | null> {
+    const data = await this.request(PRICE_ENDPOINT, {
       codigoTipoVeiculo: VEHICLE_TYPE_CAR,
       codigoTabelaReferencia: params.referenceCode,
       codigoMarca: params.brandCode,
@@ -172,7 +183,7 @@ export class FipeClient {
       codigoTipoCombustivel: params.fuelCode,
       tipoConsulta: "tradicional",
     });
-    return priceSchema.parse(data);
+    return data === NO_PRICE ? null : priceSchema.parse(data);
   }
 }
 
